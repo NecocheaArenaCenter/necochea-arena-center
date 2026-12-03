@@ -55,14 +55,16 @@ async function HomeContent() {
 
       <main>
         <section className="hero" id="home" aria-labelledby="hero-title">
-          <Image
-            className="hero__image"
-            src="/images/home-nac.png"
-            alt=""
-            fill
-            preload
-            sizes="100vw"
-          />
+          <div className="hero__media">
+            <Image
+              className="hero__image"
+              src="/images/home-nac.png"
+              alt=""
+              fill
+              preload
+              sizes="100vw"
+            />
+          </div>
           <div className="hero__content">
             <p className="eyebrow"><span className="status-dot" /> GAMING CENTER · NECOCHEA</p>
             <h1 id="hero-title">Tu próxima<br />partida <span>empieza acá.</span></h1>
@@ -154,13 +156,19 @@ async function HomeContent() {
           </div>
           <div className="price-grid">
             {prices.map((price) => (
-            <article className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`} key={price.playerCount}>
+            <a
+              className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`}
+              key={price.playerCount}
+              href="#reservas"
+              data-player-count={price.playerCount}
+              aria-label={`${price.label}: ${formatPrice(price.hourlyPriceArs)} por hora. Ver disponibilidad y reservar`}
+            >
               <span className="price-card__players">{price.label}</span>
               <p className="price-card__amount">{formatPrice(price.hourlyPriceArs)}<span> / hora</span></p>
               {price.isFeatured && (
                 <span className="price-card__note">EL FAVORITO DEL TEAM</span>
               )}
-              </article>
+            </a>
             ))}
           </div>
           <p className="pricing-note"><span>*</span> El valor total corresponde al precio por hora multiplicado por la duración del turno.</p>

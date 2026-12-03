@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import type {
   BoxMaintenance,
   PcBox,
@@ -178,6 +179,73 @@ export default function BookingCalendar({
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const formRef = useRef<HTMLElement>(null);
+  const isDayOpen = Boolean(selectedDate);
+
+  useEffect(() => {
+    if (!isDayOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    const previousPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+    document.body.style.overflow = "hidden";
+    const trigger = triggerRef.current;
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSelectedDate(null);
+        setSelectedBox(null);
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialogRef.current) return;
+
+      const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]'
+      );
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.paddingRight = previousPaddingRight;
+      window.removeEventListener("keydown", onKeyDown);
+      trigger?.focus();
+    };
+  }, [isDayOpen]);
+
+  useEffect(() => {
+    if (!isDayOpen) return;
+    dialogRef.current?.querySelector<HTMLButtonElement>(".booking-day-dialog__close")?.focus();
+  }, [isDayOpen]);
+
+  useEffect(() => {
+    if (!selectedBox || !formRef.current) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    formRef.current.scrollIntoView({
+      block: "nearest",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [selectedBox]);
+
   const allReservations = useMemo(
     () => [...reservations, ...draftReservations],
     [reservations, draftReservations]
@@ -282,9 +350,16 @@ export default function BookingCalendar({
 
   function openDay(day: number) {
     const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    triggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedDate(date);
     setSelectedBox(null);
     setSuccessMessage(null);
+  }
+
+  function closeDay() {
+    setSelectedDate(null);
+    setSelectedBox(null);
   }
 
   function openReservation(boxId: string, startTime: string) {
@@ -380,151 +455,111 @@ export default function BookingCalendar({
 
   return (
     <div className="booking-calendar">
-      {successMessage && (
-        <p className="booking-feedback booking-feedback--success" role="status">
-          {successMessage}
-        </p>
-      )}
-
       <div className="booking-calendar__header">
-        {selectedDate ? (
-          <>
-            <button
-              className="booking-back"
-              type="button"
-              onClick={() => {
-                setSelectedDate(null);
-                setSelectedBox(null);
-              }}
-            >
-              <span aria-hidden="true">←</span> Volver al mes
-            </button>
-            <div className="booking-calendar__heading">
-              <span className="booking-calendar__eyebrow">DISPONIBILIDAD DEL DÍA</span>
-              <h3>{formatCalendarDate(selectedDate)}</h3>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="booking-calendar__heading">
-              <span className="booking-calendar__eyebrow">
-                {canViewPastDays ? "CALENDARIO ADMINISTRATIVO" : "ELEGÍ UNA FECHA"}
-              </span>
-              <h3>{monthLabel}</h3>
-            </div>
-            <div className="booking-calendar__navigation">
-              <button
-                type="button"
-                aria-label="Mes anterior"
-                disabled={!canGoToPreviousMonth}
-                onClick={() => changeMonth(-1)}
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                aria-label="Mes siguiente"
-                onClick={() => changeMonth(1)}
-              >
-                ›
-              </button>
-            </div>
-          </>
-        )}
+        <div className="booking-calendar__heading">
+          <span className="booking-calendar__eyebrow">
+            {canViewPastDays ? "CALENDARIO ADMINISTRATIVO" : "ELEGÍ UNA FECHA"}
+          </span>
+          <h3>{monthLabel}</h3>
+        </div>
+        <div className="booking-calendar__navigation">
+          <button
+            type="button"
+            aria-label="Mes anterior"
+            disabled={!canGoToPreviousMonth}
+            onClick={() => changeMonth(-1)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Mes siguiente"
+            onClick={() => changeMonth(1)}
+          >
+            ›
+          </button>
+        </div>
       </div>
 
-      {selectedDate ? (
-        <div className="booking-day">
-          <div className="booking-day__legend" aria-label="Estados de las PCs">
-            {visibleLegendStates.map((state) => (
-                <span key={state}>
-                  <i className={`booking-state-dot booking-state-dot--${state}`} />
-                  {boxStateLabels[state]}
-                </span>
-            ))}
+      <div className="booking-month__weekdays">
+            {weekDays.map((day) => <span key={day}>{day}</span>)}
           </div>
+          <div className="booking-month__grid">
+            {calendarCells.map((day, index) => {
+              if (!day) {
+                return <span className="booking-month__empty" key={`empty-${index}`} aria-hidden="true" />;
+              }
 
-          <p className="booking-day__hint">
-            Cada turno dura una hora. Los equipos ocupan una PC por integrante.
-          </p>
+              const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+              const isPast = date < today;
+              if (isPast && !canViewPastDays) {
+                return <span className="booking-month__empty" key={date} aria-hidden="true" />;
+              }
 
-          <div className="booking-day__slots">
-            {timeSlots.map(({ start, end }) => {
-              const slotStates = boxes.map((box) =>
-                getBoxState(
-                  selectedDate,
-                  box.id,
-                  start,
-                  end,
-                  maintenance,
-                  allReservations
-                )
-              );
-              const freeCount = slotStates.filter((state) => state === "available").length;
+              const occupiedBoxes = getDaySummary(date);
+              const isToday = date === today;
 
               return (
-                <article className="booking-hour" key={start}>
-                  <div className="booking-hour__header">
-                    <time>{start}–{end}</time>
-                    <span>{freeCount} / 12 libres</span>
-                  </div>
-                  <div className="booking-hour__sides">
-                    {(["A", "B"] as const).map((side) => (
-                      <div className="booking-side" key={side}>
-                        <span className="booking-side__label">Lado {side}</span>
-                        <div className="booking-side__boxes">
-                          {boxes
-                            .filter((box) => box.side === side)
-                            .map((box) => {
-                              const state = getBoxState(
-                                selectedDate,
-                                box.id,
-                                start,
-                                end,
-                                maintenance,
-                                allReservations
-                              );
-                              const playerUsername = getBoxPlayerUsername(
-                                selectedDate,
-                                box.id,
-                                start,
-                                end,
-                                allReservations,
-                                playerOptions
-                              );
-                              const boxDescription = playerUsername
-                                ? `PC ${box.id}: ${playerUsername}`
-                                : `PC ${box.id}: ${boxStateLabels[state]}`;
-                              const isSelected = selectedBox?.boxId === box.id &&
-                                selectedBox.startTime === start;
-                              const isPastDate = selectedDate < today;
-
-                              return (
-                                <button
-                                  className={`booking-pc booking-pc--${state}${isSelected ? " is-selected" : ""}`}
-                                  type="button"
-                                  key={box.id}
-                                  title={boxDescription}
-                                  aria-label={`Lado ${side}, ${boxDescription}${playerUsername ? `, ${boxStateLabels[state]}` : ""}`}
-                                  aria-pressed={isSelected}
-                                  disabled={state !== "available" || isPastDate}
-                                  onClick={() => openReservation(box.id, start)}
-                                >
-                                  {box.number}
-                                </button>
-                              );
-                            })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </article>
+                <button
+                  className={`booking-day-button${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`}
+                  type="button"
+                  key={date}
+                  aria-label={`${formatCalendarDate(date)}${occupiedBoxes ? `, ${occupiedBoxes} ${occupiedBoxes === 1 ? "PC" : "PCs"} con actividad` : ""}`}
+                  aria-haspopup="dialog"
+                  onClick={() => openDay(day)}
+                >
+                  <span>{day}</span>
+                  {occupiedBoxes > 0 && (
+                    <small>{occupiedBoxes} {occupiedBoxes === 1 ? "PC" : "PCs"}</small>
+                  )}
+                  {isToday && <i aria-hidden="true" />}
+                </button>
               );
             })}
           </div>
+          <div className="booking-month__footer">
+            <span><i className="booking-state-dot booking-state-dot--available" /> Día disponible</span>
+            {canViewPastDays && <span>Vista de administrador · incluye días pasados</span>}
+          </div>
 
-          {selectedBox && (
-            <section className="booking-form-panel" aria-labelledby="booking-form-title">
+      {isDayOpen && selectedDate && createPortal(
+        <div
+          className="booking-day-dialog-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeDay();
+          }}
+        >
+          <section
+            ref={dialogRef}
+            className="booking-day-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="booking-day-title"
+          >
+            <div className="booking-day-dialog__header">
+              <div className="booking-calendar__heading">
+                <span className="booking-calendar__eyebrow">DISPONIBILIDAD DEL DÍA</span>
+                <h3 id="booking-day-title">{formatCalendarDate(selectedDate)}</h3>
+              </div>
+              <button
+                type="button"
+                className="booking-day-dialog__close"
+                aria-label="Cerrar calendario del día"
+                onClick={closeDay}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="booking-day-dialog__body">
+              {successMessage && (
+                <p className="booking-feedback booking-feedback--success" role="status">
+                  {successMessage}
+                </p>
+              )}
+
+              {selectedBox && (
+            <section ref={formRef} className="booking-form-panel" aria-labelledby="booking-form-title">
               <div className="booking-form-panel__header">
                 <div>
                   <span className="booking-calendar__eyebrow">NUEVA RESERVA</span>
@@ -649,49 +684,99 @@ export default function BookingCalendar({
                 </form>
             </section>
           )}
-        </div>
-      ) : (
-        <>
-          <div className="booking-month__weekdays">
-            {weekDays.map((day) => <span key={day}>{day}</span>)}
+
+              <div className="booking-day__legend" aria-label="Estados de las PCs">
+            {visibleLegendStates.map((state) => (
+                <span key={state}>
+                  <i className={`booking-state-dot booking-state-dot--${state}`} />
+                  {boxStateLabels[state]}
+                </span>
+            ))}
           </div>
-          <div className="booking-month__grid">
-            {calendarCells.map((day, index) => {
-              if (!day) {
-                return <span className="booking-month__empty" key={`empty-${index}`} aria-hidden="true" />;
-              }
 
-              const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-              const isPast = date < today;
-              if (isPast && !canViewPastDays) {
-                return <span className="booking-month__empty" key={date} aria-hidden="true" />;
-              }
+          <p className="booking-day__hint">
+            Cada turno dura una hora. Los equipos ocupan una PC por integrante.
+          </p>
 
-              const occupiedBoxes = getDaySummary(date);
-              const isToday = date === today;
+          <div className="booking-day__slots">
+            {timeSlots.map(({ start, end }) => {
+              const slotStates = boxes.map((box) =>
+                getBoxState(
+                  selectedDate,
+                  box.id,
+                  start,
+                  end,
+                  maintenance,
+                  allReservations
+                )
+              );
+              const freeCount = slotStates.filter((state) => state === "available").length;
 
               return (
-                <button
-                  className={`booking-day-button${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`}
-                  type="button"
-                  key={date}
-                  aria-label={`${formatCalendarDate(date)}${occupiedBoxes ? `, ${occupiedBoxes} ${occupiedBoxes === 1 ? "PC" : "PCs"} con actividad` : ""}`}
-                  onClick={() => openDay(day)}
-                >
-                  <span>{day}</span>
-                  {occupiedBoxes > 0 && (
-                    <small>{occupiedBoxes} {occupiedBoxes === 1 ? "PC" : "PCs"}</small>
-                  )}
-                  {isToday && <i aria-hidden="true" />}
-                </button>
+                <article className="booking-hour" key={start}>
+                  <div className="booking-hour__header">
+                    <time>{start}–{end}</time>
+                    <span>{freeCount} / 12 libres</span>
+                  </div>
+                  <div className="booking-hour__sides">
+                    {(["A", "B"] as const).map((side) => (
+                      <div className="booking-side" key={side}>
+                        <span className="booking-side__label">Lado {side}</span>
+                        <div className="booking-side__boxes">
+                          {boxes
+                            .filter((box) => box.side === side)
+                            .map((box) => {
+                              const state = getBoxState(
+                                selectedDate,
+                                box.id,
+                                start,
+                                end,
+                                maintenance,
+                                allReservations
+                              );
+                              const playerUsername = getBoxPlayerUsername(
+                                selectedDate,
+                                box.id,
+                                start,
+                                end,
+                                allReservations,
+                                playerOptions
+                              );
+                              const boxDescription = playerUsername
+                                ? `PC ${box.id}: ${playerUsername}`
+                                : `PC ${box.id}: ${boxStateLabels[state]}`;
+                              const isSelected = selectedBox?.boxId === box.id &&
+                                selectedBox.startTime === start;
+                              const isPastDate = selectedDate < today;
+
+                              return (
+                                <button
+                                  className={`booking-pc booking-pc--${state}${isSelected ? " is-selected" : ""}`}
+                                  type="button"
+                                  key={box.id}
+                                  title={boxDescription}
+                                  aria-label={`Lado ${side}, ${boxDescription}${playerUsername ? `, ${boxStateLabels[state]}` : ""}`}
+                                  aria-pressed={isSelected}
+                                  disabled={state !== "available" || isPastDate}
+                                  onClick={() => openReservation(box.id, start)}
+                                >
+                                  {box.number}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </article>
               );
             })}
           </div>
-          <div className="booking-month__footer">
-            <span><i className="booking-state-dot booking-state-dot--available" /> Día disponible</span>
-            {canViewPastDays && <span>Vista de administrador · incluye días pasados</span>}
-          </div>
-        </>
+
+            </div>
+          </section>
+        </div>,
+        document.body
       )}
     </div>
   );

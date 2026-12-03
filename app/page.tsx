@@ -203,8 +203,14 @@ async function HomeContent() {
 
       <footer className="site-footer">
         <a className="brand brand--footer" href="#home" aria-label="Volver al inicio">
-          <span className="brand__mark">N<span>A</span>C</span>
-          <span className="brand__name">NECOCHEA<br />ARENA CENTER</span>
+          <Image
+            className="brand__logo"
+            src="/images/logo-nac.png"
+            alt=""
+            width={2156}
+            height={729}
+            sizes="96px"
+          />
         </a>
         <p>EL JUEGO SE VIVE MEJOR EN EQUIPO.</p>
         <a href="#home">VOLVER ARRIBA ↑</a>

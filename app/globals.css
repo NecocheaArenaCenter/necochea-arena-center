@@ -75,6 +75,11 @@ a {
   height: auto;
 }
 
+.brand--footer .brand__logo {
+  width: clamp(64px, 8vw, 96px);
+  height: auto;
+}
+
 .brand__mark {
   color: var(--accent);
   font-size: 30px;
@@ -1318,14 +1323,6 @@ a {
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 1px;
-}
-
-.brand--footer .brand__mark {
-  font-size: 25px;
-}
-
-.brand--footer .brand__name {
-  font-size: 7px;
 }
 
 .site-footer > a:not(.brand) {

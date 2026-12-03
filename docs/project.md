@@ -1,0 +1,107 @@
+---
+last_updated: 2026-12-01
+status: active
+description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
+tags: [project, entry-point, nac]
+version: 1.0
+doc_language: spanish
+---
+
+# Project Entry Point — Necochea Arena Center
+
+## Overview
+
+Sitio web de Necochea Arena Center (NAC), construido como aplicación Next.js con catálogo,
+precios, cuenta de usuario y calendario. SQLite/libSQL persiste cuentas, sesiones, catálogo,
+favoritos, precios, PCs y fixtures de reservas. El formulario de reservas sigue siendo de prueba y
+no persiste solicitudes ni procesa pagos.
+
+## Technology Stack
+
+- Next.js 16.4.6 con App Router y React 19.3.0.
+- TypeScript (`^5`), Tailwind CSS 4.3.3 y estilos globales en `app/globals.css`.
+- `@libsql/client` con SQLite local y Turso/libSQL remoto para producción.
+- Las migraciones viven en `db/migrations/`; los datos iniciales del dominio se cargan desde
+  `lib/mock-db/seed.ts`.
+- Las variables de conexión se configuran en `.env.local`; `LIBSQL_AUTH_TOKEN` es secreto y nunca
+  debe usar el prefijo `NEXT_PUBLIC_`.
+
+## Slices
+
+| Slice | Description | Keywords | Entry points | Primary agents |
+|---|---|---|---|---|
+| Sitio público | Landing adaptable, catálogo, calendario mensual y diario simulado, precios y contacto. | home, landing, juegos, plataformas, calendario, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md` | implementer, reviewer |
+| Cuentas | Registro local, confirmación temporal, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
+| Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
+| Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `app/api/`, `lib/reservations/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
+| Documentación | Contexto técnico y mapa de navegación para personas y agentes. | docs, arquitectura, slice, onboarding, documentación | `docs/project.md`, `docs/context/` | documenter, reviewer |
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `npm install` | Instalar dependencias desde la raíz del repositorio. |
+| `npm run dev` | Iniciar el servidor local de desarrollo. |
+| `npm run lint` | Ejecutar ESLint sobre el proyecto. |
+| `npm run build` | Crear la compilación de producción y verificar tipos durante el build. |
+| `npm run start` | Servir la compilación existente; ejecutar `npm run build` antes. |
+| `npm run db:setup` | Aplicar migraciones y cargar las semillas iniciales de SQLite/libSQL. |
+
+Para desarrollo local, copiar `.env.example` a `.env.local`; `npm run dev` prepara automáticamente
+el archivo SQLite. En producción, configurar `LIBSQL_URL` y `LIBSQL_AUTH_TOKEN` para Turso/libSQL.
+Ver [README.md](../README.md).
+
+## Repository Structure
+
+```text
+app/                         Rutas Next.js, formularios, acciones de autenticación y estilos
+lib/db/                      Cliente libSQL y consultas del dominio
+lib/auth/                    Hashes, confirmación y sesiones locales
+lib/mock-db/                 Modelo tipado y fixtures de demostración del dominio NAC
+db/migrations/               Esquema SQL de SQLite/libSQL
+docs/context/                Mapas por slice y contexto técnico
+docs/project.md              Entrada técnica canónica para agentes
+```
+
+## Key Conventions
+
+- El rol `admin` se asigna desde el servidor/base de datos; nunca se acepta del formulario público.
+- Las contraseñas se almacenan como hashes scrypt; los perfiles demo no tienen credenciales.
+- Los importes de dominio se guardan como números enteros en pesos argentinos, sin formato
+  localizado dentro de los datos.
+- Una reserva de equipo ocupa un box por integrante durante todo el intervalo reservado.
+- El precio de una reserva se conserva como valor aplicado al crearla; editar tarifas no debe
+  reescribir reservas históricas.
+- Las fixtures de `lib/mock-db/` se cargan en la base una sola vez; la base SQLite local no se
+  comparte ni se publica en Git.
+- No habilitar el registro de producción hasta conectar el proveedor real de correo.
+- La organización de esta documentación por punto de entrada y slices adapta el método de
+  [documentation-onrails](https://github.com/Nijnamovich/documentation-onrails) al proyecto NAC.
+
+## Domain Entities
+
+- **Profile** — identidad de usuario NAC, con nick único y rol `user` o `admin`.
+- **Platform** — agrupación de juegos, por ejemplo Steam o Riot Games.
+- **Game** — juego perteneciente a una plataforma, visible en el catálogo si está activo.
+- **Favorite** — relación entre un perfil y uno de sus juegos favoritos.
+- **Pricing tier** — importe por hora asociado a una cantidad de jugadores (1–6).
+- **PC box** — puesto individual identificado por lado A/B y número 1–6.
+- **Reservation** — intervalo, organizador, integrantes, boxes asignados, estado y precio aplicado.
+- **Play session** — registro de tiempo de juego de un perfil, asociado a un juego y una reserva.
+- **Reservation status** — pendiente de pago, reservada, ocupada, completada o cancelada.
+
+## Context Index
+
+- [docs/context/index.md](context/index.md) — índice de los mapas técnicos.
+- [docs/context/public-site-slice.md](context/public-site-slice.md) — landing y catálogo.
+- [docs/context/accounts-slice.md](context/accounts-slice.md) — SQLite/libSQL, autenticación y perfiles.
+- [docs/context/mock-data-slice.md](context/mock-data-slice.md) — estructura y alcance de los datos simulados.
+
+## Common Lookups
+
+- “La base SQLite local se prepara al iniciar el sitio; producción requiere variables Turso/libSQL.”
+  → [accounts-slice](context/accounts-slice.md#known-gaps--accepted-debt).
+- “Estamos preparando el calendario online para que puedas reservar desde acá.”
+  → [public-site-slice](context/public-site-slice.md#known-gaps--accepted-debt).
+- “Los datos simulados no se guardan entre solicitudes.”
+  → [mock-data-slice](context/mock-data-slice.md#how-it-works).

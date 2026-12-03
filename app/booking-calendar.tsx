@@ -1,0 +1,705 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState, type FormEvent } from "react";
+import type {
+  BoxMaintenance,
+  PcBox,
+  PricingTier,
+  Reservation,
+  UserRole,
+} from "@/lib/mock-db";
+
+type Viewer = {
+  id: string;
+  username: string;
+  role: UserRole;
+} | null;
+
+type PlayerOption = {
+  id: string;
+  username: string;
+};
+
+type BookingCalendarProps = {
+  today: string;
+  canViewPastDays: boolean;
+  viewer: Viewer;
+  playerOptions: readonly PlayerOption[];
+  inviteOptions: readonly PlayerOption[];
+  boxes: readonly PcBox[];
+  maintenance: readonly BoxMaintenance[];
+  reservations: readonly Reservation[];
+  pricing: readonly PricingTier[];
+  openingTime: string;
+  closingTime: string;
+  slotDurationMinutes: number;
+};
+
+type SelectedBox = {
+  boxId: string;
+  startTime: string;
+};
+
+type BoxState =
+  | "available"
+  | "pending_payment"
+  | "reserved"
+  | "occupied"
+  | "completed"
+  | "maintenance";
+
+const weekDays = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+const boxStateLabels: Record<BoxState, string> = {
+  available: "Disponible",
+  pending_payment: "En proceso",
+  reserved: "Reservada",
+  occupied: "Ocupada",
+  completed: "Completada",
+  maintenance: "Mantenimiento",
+};
+
+function toMinutes(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function toTime(minutes: number) {
+  const hours = Math.floor(minutes / 60).toString().padStart(2, "0");
+  const remainder = (minutes % 60).toString().padStart(2, "0");
+  return `${hours}:${remainder}`;
+}
+
+function formatPrice(amount: number) {
+  return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
+}
+
+function formatCalendarDate(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Intl.DateTimeFormat("es-AR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+}
+
+function isOverlapping(start: string, end: string, slotStart: string, slotEnd: string) {
+  return toMinutes(start) < toMinutes(slotEnd) && toMinutes(end) > toMinutes(slotStart);
+}
+
+function getBoxReservation(
+  date: string,
+  boxId: string,
+  startTime: string,
+  endTime: string,
+  reservations: readonly Reservation[]
+) {
+  return reservations.find(
+    (item) =>
+      item.date === date &&
+      item.boxIds.includes(boxId) &&
+      item.status !== "cancelled" &&
+      isOverlapping(item.startTime, item.endTime, startTime, endTime)
+  );
+}
+
+function getBoxState(
+  date: string,
+  boxId: string,
+  startTime: string,
+  endTime: string,
+  maintenance: readonly BoxMaintenance[],
+  reservations: readonly Reservation[]
+): BoxState {
+  const maintenanceBlock = maintenance.find(
+    (block) =>
+      block.date === date &&
+      block.boxIds.includes(boxId) &&
+      isOverlapping(block.startTime, block.endTime, startTime, endTime)
+  );
+  if (maintenanceBlock) return "maintenance";
+
+  const reservation = getBoxReservation(date, boxId, startTime, endTime, reservations);
+
+  if (!reservation) return "available";
+  if (reservation.status === "completed") return "completed";
+  if (
+    reservation.status === "pending_payment" ||
+    reservation.status === "reserved" ||
+    reservation.status === "occupied"
+  ) {
+    return reservation.status;
+  }
+  return "available";
+}
+
+function getBoxPlayerUsername(
+  date: string,
+  boxId: string,
+  startTime: string,
+  endTime: string,
+  reservations: readonly Reservation[],
+  playerOptions: readonly PlayerOption[]
+) {
+  const reservation = getBoxReservation(date, boxId, startTime, endTime, reservations);
+  if (!reservation) return null;
+
+  const playerIndex = reservation.boxIds.indexOf(boxId);
+  const playerId =
+    reservation.playerProfileIds[playerIndex] ?? reservation.organizerProfileId;
+  return playerOptions.find((player) => player.id === playerId)?.username ?? null;
+}
+
+export default function BookingCalendar({
+  today,
+  canViewPastDays,
+  viewer,
+  playerOptions,
+  inviteOptions,
+  boxes,
+  maintenance,
+  reservations,
+  pricing,
+  openingTime,
+  closingTime,
+  slotDurationMinutes,
+}: BookingCalendarProps) {
+  const todayDate = new Date(`${today}T12:00:00`);
+  const [visibleMonth, setVisibleMonth] = useState(
+    () => new Date(todayDate.getFullYear(), todayDate.getMonth(), 1)
+  );
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedBox, setSelectedBox] = useState<SelectedBox | null>(null);
+  const [playerCount, setPlayerCount] = useState(1);
+  const [durationHours, setDurationHours] = useState(1);
+  const [inviteeUsernames, setInviteeUsernames] = useState<string[]>([]);
+  const [draftReservations, setDraftReservations] = useState<Reservation[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const allReservations = useMemo(
+    () => [...reservations, ...draftReservations],
+    [reservations, draftReservations]
+  );
+  const monthYear = visibleMonth.getFullYear();
+  const monthIndex = visibleMonth.getMonth();
+  const monthStart = new Date(monthYear, monthIndex, 1);
+  const currentMonthStart = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1);
+  const canGoToPreviousMonth = canViewPastDays || monthStart > currentMonthStart;
+  const monthLabel = new Intl.DateTimeFormat("es-AR", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(monthYear, monthIndex, 1, 12)));
+
+  const daysInMonth = new Date(monthYear, monthIndex + 1, 0).getDate();
+  const calendarCells: (number | null)[] = [
+    ...Array.from({ length: monthStart.getDay() }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
+  ];
+  while (calendarCells.length % 7 !== 0) calendarCells.push(null);
+
+  const slotStartMinutes = selectedBox ? toMinutes(selectedBox.startTime) : 0;
+  const maxDuration = selectedBox
+    ? Math.floor((toMinutes(closingTime) - slotStartMinutes) / slotDurationMinutes)
+    : 1;
+  const selectedTier = pricing.find((tier) => tier.playerCount === playerCount);
+
+  const allocation = useMemo(() => {
+    if (!selectedDate || !selectedBox) return [];
+
+    const selectedPc = boxes.find((box) => box.id === selectedBox.boxId);
+    if (!selectedPc) return [];
+
+    const startMinutes = toMinutes(selectedBox.startTime);
+    const candidateBoxes = boxes
+      .filter((box) => box.side === selectedPc.side)
+      .sort((left, right) => left.number - right.number);
+    const orderedBoxes = [
+      selectedPc,
+      ...candidateBoxes.filter((box) => box.id !== selectedPc.id),
+    ];
+
+    return orderedBoxes
+      .filter((box) =>
+        Array.from({ length: durationHours }, (_, index) => {
+          const slotStart = toTime(startMinutes + index * slotDurationMinutes);
+          const slotEnd = toTime(startMinutes + (index + 1) * slotDurationMinutes);
+          return (
+            getBoxState(
+              selectedDate,
+              box.id,
+              slotStart,
+              slotEnd,
+              maintenance,
+              allReservations
+            ) === "available"
+          );
+        }).every(Boolean)
+      )
+      .slice(0, playerCount)
+      .map((box) => box.id);
+  }, [
+    allReservations,
+    boxes,
+    durationHours,
+    maintenance,
+    playerCount,
+    selectedBox,
+    selectedDate,
+    slotDurationMinutes,
+  ]);
+
+  const timeSlots = Array.from(
+    {
+      length: Math.floor(
+        (toMinutes(closingTime) - toMinutes(openingTime)) / slotDurationMinutes
+      ),
+    },
+    (_, index) => {
+      const start = toMinutes(openingTime) + index * slotDurationMinutes;
+      return { start: toTime(start), end: toTime(start + slotDurationMinutes) };
+    }
+  );
+
+  function getDaySummary(date: string) {
+    const dayReservations = allReservations.filter(
+      (reservation) =>
+        reservation.date === date && reservation.status !== "cancelled"
+    );
+    const dayMaintenance = maintenance.filter((block) => block.date === date);
+
+    return (
+      dayReservations.reduce((count, reservation) => count + reservation.boxIds.length, 0) +
+      dayMaintenance.reduce((count, block) => count + block.boxIds.length, 0)
+    );
+  }
+
+  function changeMonth(offset: number) {
+    setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + offset, 1));
+  }
+
+  function openDay(day: number) {
+    const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    setSelectedDate(date);
+    setSelectedBox(null);
+    setSuccessMessage(null);
+  }
+
+  function openReservation(boxId: string, startTime: string) {
+    if (!selectedDate || selectedDate < today) return;
+    setSelectedBox({ boxId, startTime });
+    setPlayerCount(1);
+    setDurationHours(1);
+    setInviteeUsernames([]);
+    setFormError(null);
+    setSuccessMessage(null);
+  }
+
+  function updatePlayerCount(count: number) {
+    setPlayerCount(count);
+    setInviteeUsernames((current) =>
+      Array.from({ length: count - 1 }, (_, index) => current[index] ?? "")
+    );
+    setFormError(null);
+  }
+
+  function handleReservationSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!viewer || !selectedDate || !selectedBox || !selectedTier) return;
+
+    const normalizedInvitees = inviteeUsernames.map((username) =>
+      username.trim().toLowerCase()
+    );
+    if (normalizedInvitees.some((username) => !username)) {
+      setFormError("Completá el nick de cada integrante del equipo.");
+      return;
+    }
+
+    const invitedProfiles = normalizedInvitees.map((username) =>
+      inviteOptions.find((profile) => profile.username.toLowerCase() === username)
+    );
+    if (invitedProfiles.some((profile) => !profile)) {
+      setFormError("Cada integrante debe tener una cuenta NAC registrada.");
+      return;
+    }
+    const validInvitedProfiles = invitedProfiles.filter(
+      (profile): profile is PlayerOption => profile !== undefined
+    );
+
+    const uniqueUsernames = new Set([viewer.username.toLowerCase(), ...normalizedInvitees]);
+    if (uniqueUsernames.size !== playerCount) {
+      setFormError("No se puede repetir el nick del organizador ni el de otro integrante.");
+      return;
+    }
+
+    if (allocation.length !== playerCount) {
+      setFormError("No hay suficientes PCs libres de ese lado para todo el turno.");
+      return;
+    }
+
+    const startMinutes = toMinutes(selectedBox.startTime);
+    const endTime = toTime(startMinutes + durationHours * slotDurationMinutes);
+    const reservation: Reservation = {
+      id: `demo-reservation-${Date.now()}`,
+      date: selectedDate,
+      startTime: selectedBox.startTime,
+      endTime,
+      durationHours,
+      organizerProfileId: viewer.id,
+      playerProfileIds: [
+        viewer.id,
+        ...validInvitedProfiles.map((profile) => profile.id),
+      ],
+      boxIds: allocation,
+      status: "pending_payment",
+      paymentMethod: null,
+      hourlyPriceArs: selectedTier.hourlyPriceArs,
+      totalPriceArs: selectedTier.hourlyPriceArs * durationHours,
+      source: "online",
+    };
+
+    setDraftReservations((current) => [...current, reservation]);
+    setSuccessMessage(
+      `Reserva de prueba creada como pendiente de pago. Total: ${formatPrice(reservation.totalPriceArs)}. No se guardará al recargar.`
+    );
+    setSelectedBox(null);
+    setFormError(null);
+  }
+
+  const visibleLegendStates: BoxState[] = canViewPastDays
+    ? ["available", "reserved", "pending_payment", "occupied", "completed", "maintenance"]
+    : ["available", "reserved", "pending_payment", "occupied", "maintenance"];
+
+  return (
+    <div className="booking-calendar">
+      {successMessage && (
+        <p className="booking-feedback booking-feedback--success" role="status">
+          {successMessage}
+        </p>
+      )}
+
+      <div className="booking-calendar__header">
+        {selectedDate ? (
+          <>
+            <button
+              className="booking-back"
+              type="button"
+              onClick={() => {
+                setSelectedDate(null);
+                setSelectedBox(null);
+              }}
+            >
+              <span aria-hidden="true">←</span> Volver al mes
+            </button>
+            <div className="booking-calendar__heading">
+              <span className="booking-calendar__eyebrow">DISPONIBILIDAD DEL DÍA</span>
+              <h3>{formatCalendarDate(selectedDate)}</h3>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="booking-calendar__heading">
+              <span className="booking-calendar__eyebrow">
+                {canViewPastDays ? "CALENDARIO ADMINISTRATIVO" : "ELEGÍ UNA FECHA"}
+              </span>
+              <h3>{monthLabel}</h3>
+            </div>
+            <div className="booking-calendar__navigation">
+              <button
+                type="button"
+                aria-label="Mes anterior"
+                disabled={!canGoToPreviousMonth}
+                onClick={() => changeMonth(-1)}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                aria-label="Mes siguiente"
+                onClick={() => changeMonth(1)}
+              >
+                ›
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {selectedDate ? (
+        <div className="booking-day">
+          <div className="booking-day__legend" aria-label="Estados de las PCs">
+            {visibleLegendStates.map((state) => (
+                <span key={state}>
+                  <i className={`booking-state-dot booking-state-dot--${state}`} />
+                  {boxStateLabels[state]}
+                </span>
+            ))}
+          </div>
+
+          <p className="booking-day__hint">
+            Cada turno dura una hora. Los equipos ocupan una PC por integrante.
+          </p>
+
+          <div className="booking-day__slots">
+            {timeSlots.map(({ start, end }) => {
+              const slotStates = boxes.map((box) =>
+                getBoxState(
+                  selectedDate,
+                  box.id,
+                  start,
+                  end,
+                  maintenance,
+                  allReservations
+                )
+              );
+              const freeCount = slotStates.filter((state) => state === "available").length;
+
+              return (
+                <article className="booking-hour" key={start}>
+                  <div className="booking-hour__header">
+                    <time>{start}–{end}</time>
+                    <span>{freeCount} / 12 libres</span>
+                  </div>
+                  <div className="booking-hour__sides">
+                    {(["A", "B"] as const).map((side) => (
+                      <div className="booking-side" key={side}>
+                        <span className="booking-side__label">Lado {side}</span>
+                        <div className="booking-side__boxes">
+                          {boxes
+                            .filter((box) => box.side === side)
+                            .map((box) => {
+                              const state = getBoxState(
+                                selectedDate,
+                                box.id,
+                                start,
+                                end,
+                                maintenance,
+                                allReservations
+                              );
+                              const playerUsername = getBoxPlayerUsername(
+                                selectedDate,
+                                box.id,
+                                start,
+                                end,
+                                allReservations,
+                                playerOptions
+                              );
+                              const boxDescription = playerUsername
+                                ? `PC ${box.id}: ${playerUsername}`
+                                : `PC ${box.id}: ${boxStateLabels[state]}`;
+                              const isSelected = selectedBox?.boxId === box.id &&
+                                selectedBox.startTime === start;
+                              const isPastDate = selectedDate < today;
+
+                              return (
+                                <button
+                                  className={`booking-pc booking-pc--${state}${isSelected ? " is-selected" : ""}`}
+                                  type="button"
+                                  key={box.id}
+                                  title={boxDescription}
+                                  aria-label={`Lado ${side}, ${boxDescription}${playerUsername ? `, ${boxStateLabels[state]}` : ""}`}
+                                  aria-pressed={isSelected}
+                                  disabled={state !== "available" || isPastDate}
+                                  onClick={() => openReservation(box.id, start)}
+                                >
+                                  {box.number}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {selectedBox && (
+            <section className="booking-form-panel" aria-labelledby="booking-form-title">
+              <div className="booking-form-panel__header">
+                <div>
+                  <span className="booking-calendar__eyebrow">NUEVA RESERVA</span>
+                  <h4 id="booking-form-title">
+                    PC {selectedBox.boxId} · {selectedBox.startTime}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  className="booking-form-panel__close"
+                  aria-label="Volver a los horarios"
+                  onClick={() => setSelectedBox(null)}
+                >
+                  ×
+                </button>
+              </div>
+
+              {viewer ? (
+                <form className="booking-form" onSubmit={handleReservationSubmit}>
+                  <p className="booking-form__organizer">
+                    Organiza: <strong>{viewer.username}</strong>
+                  </p>
+
+                  <label>
+                    Cantidad de jugadores
+                    <select
+                      value={playerCount}
+                      onChange={(event) => updatePlayerCount(Number(event.target.value))}
+                    >
+                      {pricing.map((tier) => (
+                        <option key={tier.playerCount} value={tier.playerCount}>
+                          {tier.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {playerCount > 1 && (
+                    <div className="booking-form__teammates">
+                      <span className="booking-form__section-label">Invitá a tu equipo</span>
+                      {inviteeUsernames.map((username, index) => {
+                        const listId = `nac-players-${selectedBox.boxId}-${index}`;
+                        return (
+                          <label key={index}>
+                            Jugador {index + 2} · nick
+                            <input
+                              type="text"
+                              autoComplete="off"
+                              list={listId}
+                              value={username}
+                              required
+                              placeholder="Escribí el nick registrado"
+                              onChange={(event) =>
+                                setInviteeUsernames((current) =>
+                                  current.map((value, itemIndex) =>
+                                    itemIndex === index ? event.target.value : value
+                                  )
+                                )
+                              }
+                            />
+                            <datalist id={listId}>
+                              {inviteOptions
+                                .filter(
+                                  (profile) =>
+                                    profile.username.toLowerCase() !== viewer.username.toLowerCase()
+                                )
+                                .map((profile) => (
+                                  <option key={profile.id} value={profile.username} />
+                                ))}
+                            </datalist>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <label>
+                    Duración
+                    <select
+                      value={durationHours}
+                      onChange={(event) => setDurationHours(Number(event.target.value))}
+                    >
+                      {Array.from({ length: Math.max(1, maxDuration) }, (_, index) => (
+                        <option key={index + 1} value={index + 1}>
+                          {index + 1} {index === 0 ? "hora" : "horas"}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="booking-form__allocation">
+                    <span>PCs asignadas automáticamente en el lado {boxes.find((box) => box.id === selectedBox.boxId)?.side}</span>
+                    <strong>
+                      {allocation.length > 0
+                        ? allocation.join(", ")
+                        : "No hay PCs suficientes para esta duración"}
+                    </strong>
+                  </div>
+
+                  {selectedTier && (
+                    <p className="booking-form__total">
+                      Total estimado <strong>{formatPrice(selectedTier.hourlyPriceArs * durationHours)}</strong>
+                    </p>
+                  )}
+
+                  {formError && (
+                    <p className="booking-feedback booking-feedback--error" role="alert">
+                      {formError}
+                    </p>
+                  )}
+
+                  <button
+                    className="button button--primary booking-form__submit"
+                    type="submit"
+                    disabled={allocation.length !== playerCount}
+                  >
+                    Confirmar reserva de prueba
+                  </button>
+                  <p className="booking-form__demo-note">
+                    La solicitud queda como “En proceso de pago” solo en esta vista de prueba; no
+                    se guarda en una base de datos real.
+                  </p>
+                </form>
+              ) : (
+                <div className="booking-login-required">
+                  <p>Para reservar necesitás ingresar con una cuenta NAC.</p>
+                  <Link className="button button--primary" href="/login">
+                    Ingresar para reservar <span aria-hidden="true">↗</span>
+                  </Link>
+                  <Link className="booking-login-required__register" href="/registro">
+                    Crear cuenta
+                  </Link>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="booking-month__weekdays">
+            {weekDays.map((day) => <span key={day}>{day}</span>)}
+          </div>
+          <div className="booking-month__grid">
+            {calendarCells.map((day, index) => {
+              if (!day) {
+                return <span className="booking-month__empty" key={`empty-${index}`} aria-hidden="true" />;
+              }
+
+              const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+              const isPast = date < today;
+              if (isPast && !canViewPastDays) {
+                return <span className="booking-month__empty" key={date} aria-hidden="true" />;
+              }
+
+              const occupiedBoxes = getDaySummary(date);
+              const isToday = date === today;
+
+              return (
+                <button
+                  className={`booking-day-button${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`}
+                  type="button"
+                  key={date}
+                  aria-label={`${formatCalendarDate(date)}${occupiedBoxes ? `, ${occupiedBoxes} ${occupiedBoxes === 1 ? "PC" : "PCs"} con actividad` : ""}`}
+                  onClick={() => openDay(day)}
+                >
+                  <span>{day}</span>
+                  {occupiedBoxes > 0 && (
+                    <small>{occupiedBoxes} {occupiedBoxes === 1 ? "PC" : "PCs"}</small>
+                  )}
+                  {isToday && <i aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="booking-month__footer">
+            <span><i className="booking-state-dot booking-state-dot--available" /> Día disponible</span>
+            {canViewPastDays && <span>Vista de administrador · incluye días pasados</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

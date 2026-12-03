@@ -1,0 +1,64 @@
+---
+last_updated: 2026-12-01
+status: active
+description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
+tags: [slice, generality, auth, sqlite, profiles]
+version: 2.0
+---
+
+# Accounts — Slice Generalities
+
+## What this slice is
+
+Autenticación y perfiles de NAC. SQLite/libSQL guarda las credenciales hasheadas, los perfiles,
+los tokens de confirmación de un solo uso y las sesiones.
+
+## Boundaries
+
+**Incluye:** alta de cuenta, confirmación por correo, login con correo o nick, mantenimiento de
+sesión, página de cuenta, perfil y rol.
+
+**No incluye:** panel administrativo operativo, reservas, historial de juego o gestión de usuarios.
+Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenciales.
+
+## Entry points
+
+- `app/auth/actions.ts` — Server Actions de registro, login y cierre de sesión.
+- `app/auth-form.tsx` y `app/auth-dialog.tsx` — formularios y presentación de acceso.
+- `app/auth/callback/route.ts` — retorno de confirmación de correo.
+- `app/cuenta/page.tsx` — lectura del perfil de la sesión.
+- `app/booking-calendar-loader.tsx` — lectura del rol para determinar el acceso al historial.
+- `lib/auth/session.ts` — hash de contraseñas, confirmación y sesiones HttpOnly.
+- `lib/db/client.ts` — cliente libSQL compartido.
+- `db/migrations/0001_initial.sql` — perfiles, credenciales, tokens y sesiones.
+
+## How it works
+
+El registro local crea una fila `profiles`, una credencial en `auth_accounts` y un token
+SHA-256 de confirmación con vencimiento de 24 horas. El enlace de desarrollo consume el token una
+sola vez, confirma la cuenta y crea una sesión. El login acepta nick o correo; la cookie de sesión
+es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; la asignación de
+`admin` se hace directamente en la base y nunca desde el formulario.
+
+## Conventions of this slice
+
+- Validar los datos en el servidor; el formulario cliente no es una frontera de seguridad.
+- Autorizar operaciones sensibles con sesión y rol comprobados en el servidor/base de datos.
+- No aceptar `role` desde el registro o desde una actualización hecha por el usuario.
+- Mantener `LIBSQL_AUTH_TOKEN` fuera del cliente y del control de versiones.
+- Los perfiles demo se guardan con `is_demo = 1`, sin credenciales y con unicidad separada de las
+  cuentas reales.
+- El registro en producción permanece deshabilitado mientras no haya un proveedor de correo real.
+
+## Dependencies
+
+- **Upstream:** migración SQLite aplicada y variables locales o Turso configuradas.
+- **Downstream:** `app/cuenta/page.tsx` presenta el perfil y reconoce el rol; en el futuro el panel
+  admin tendrá que autorizar cada acción en servidor, no solo ocultar controles. El calendario usa
+  el rol leído en servidor para entregar o filtrar las fechas pasadas.
+
+## Known gaps & accepted debt
+
+- El proveedor de correo de producción todavía no está elegido; por eso el registro real está
+  bloqueado fuera de desarrollo.
+- No hay panel admin ni credenciales de demostración. No usar contraseñas fijas en el código.

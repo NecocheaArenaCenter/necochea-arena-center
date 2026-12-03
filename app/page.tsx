@@ -1,69 +1,215 @@
+import { Suspense } from "react";
 import Image from "next/image";
+import { connection } from "next/server";
+import AuthDialog from "@/app/auth-dialog";
+import BookingCalendarLoader from "@/app/booking-calendar-loader";
+import GameCatalog from "@/app/game-catalog";
+import { getCurrentProfile } from "@/lib/auth/session";
+import { getCatalogData } from "@/lib/db/queries";
+
+function formatPrice(amount: number) {
+  return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
+}
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <Suspense
+      fallback={
+        <main className="section" aria-busy="true">
+          <p className="eyebrow">CARGANDO NECOCHEA ARENA CENTER…</p>
+        </main>
+      }
+    >
+      <HomeContent />
+    </Suspense>
+  );
+}
+
+async function HomeContent() {
+  await connection();
+  const [catalog, profile] = await Promise.all([getCatalogData(), getCurrentProfile()]);
+  const { platforms, games, favorites, pricing: prices } = catalog;
+
+  return (
+    <>
+      <header className="site-header">
+        <a className="brand" href="#home" aria-label="Necochea Arena Center, inicio">
+          <Image
+            className="brand__logo"
+            src="/images/logo-nac.png"
+            alt="Necochea Arena Center"
+            width={2156}
+            height={729}
+            sizes="(max-width: 680px) 155px, (max-width: 950px) 185px, 205px"
+          />
+        </a>
+        <nav className="main-nav" aria-label="Navegación principal">
+          <a href="#home">Home</a>
+          <a href="#juegos">Juegos</a>
+          <a href="#reservas">Reservas</a>
+          <a href="#precios">Precios</a>
+          <a href="#contacto">Contacto</a>
+        </nav>
+        <AuthDialog />
+      </header>
+
+      <main>
+        <section className="hero" id="home" aria-labelledby="hero-title">
+          <Image
+            className="hero__image"
+            src="/images/home-nac.png"
+            alt=""
+            fill
+            preload
+            sizes="100vw"
+          />
+          <div className="hero__content">
+            <p className="eyebrow"><span className="status-dot" /> GAMING CENTER · NECOCHEA</p>
+            <h1 id="hero-title">Tu próxima<br />partida <span>empieza acá.</span></h1>
+            <p className="hero__tagline">
+              EL JUEGO SE VIVE <span>MEJOR EN EQUIPO.</span>
+            </p>
+            <div className="hero__actions">
+              <a className="button button--primary" href="#juegos">Explorar juegos <span aria-hidden="true">↗</span></a>
+              <a className="button button--ghost" href="#reservas">Conocé las reservas</a>
+            </div>
+            <div className="hero__hours">
+              <span>TODOS LOS DÍAS</span>
+              <b>09:00 — 23:00</b>
+            </div>
+          </div>
+          <div className="hero__bottom">
+            <span>01 — 05 <i /></span>
+            <a href="#juegos">DESLIZÁ PARA EXPLORAR <span aria-hidden="true">↓</span></a>
+          </div>
+          <span className="hero__vertical" aria-hidden="true">NECOCHEA · BUENOS AIRES</span>
+        </section>
+
+        <section className="section games-section" id="juegos" aria-labelledby="games-title">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow"><span className="section-number">02</span> ELEGÍ TU PRÓXIMA PARTIDA</p>
+              <h2 id="games-title">Tus juegos.<br /><span>Tu arena.</span></h2>
+            </div>
+          </div>
+
+          <GameCatalog
+            platforms={platforms}
+            games={games}
+            favorites={favorites}
+            favoriteProfileId={profile?.id ?? null}
+          />
+          <aside className="game-catalog-invite" aria-labelledby="game-catalog-invite-title">
+            <span className="game-catalog-invite__mark" aria-hidden="true">+</span>
+            <div className="game-catalog-invite__content">
+              <p className="eyebrow">EL CATÁLOGO SIGUE CRECIENDO</p>
+              <h3 id="game-catalog-invite-title">
+                ¿Tu team compite en otro juego? <span>¡Sumalo a la casa!</span>
+              </h3>
+              <p>
+                Si el juego que juegan no está en nuestro catálogo, acérquense al local.
+                Configuramos las máquinas para que tengan su espacio de entrenamiento y competencia.
+              </p>
+            </div>
+          </aside>
+        </section>
+
+        <section className="section reservations-section" id="reservas" aria-labelledby="reservations-title">
+          <div className="reservations-copy">
+            <p className="eyebrow"><span className="section-number">03</span> ARMÁ TU EQUIPO</p>
+            <h2 id="reservations-title">El próximo<br />turno es <span>tuyo.</span></h2>
+            <p className="section-intro">
+              Elegí el día, encontrá tus PCs disponibles y reservá junto a tus amigos.
+              Cada integrante ocupa su propio puesto; vos organizás el equipo.
+            </p>
+            <div className="reservation-details">
+              <div><span className="detail-icon">◷</span><p><b>Turnos de una hora</b><br />De 09:00 a 23:00</p></div>
+              <div><span className="detail-icon">⌘</span><p><b>Hasta 6 jugadores</b><br />Reservá para todo el team</p></div>
+            </div>
+            <p className="coming-soon">
+              Consultá la disponibilidad por día y elegí una PC para iniciar una reserva de prueba.
+            </p>
+          </div>
+
+          <Suspense
+            fallback={
+              <div className="booking-calendar booking-calendar--loading" aria-live="polite">
+                Cargando disponibilidad…
+              </div>
+            }
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <BookingCalendarLoader />
+          </Suspense>
+        </section>
+
+        <section className="section pricing-section" id="precios" aria-labelledby="prices-title">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow"><span className="section-number">04</span> JUGÁ A TU MANERA</p>
+              <h2 id="prices-title">Un plan para<br /><span>cada equipo.</span></h2>
+            </div>
+            <p className="section-intro">
+              Precios claros por hora. Si reservás más tiempo, el valor se calcula por cada hora del turno.
+            </p>
+          </div>
+          <div className="price-grid">
+            {prices.map((price) => (
+            <article className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`} key={price.playerCount}>
+              <span className="price-card__players">{price.label}</span>
+              <p className="price-card__amount">{formatPrice(price.hourlyPriceArs)}<span> / hora</span></p>
+              {price.isFeatured && (
+                <span className="price-card__note">EL FAVORITO DEL TEAM</span>
+              )}
+              </article>
+            ))}
+          </div>
+          <p className="pricing-note"><span>*</span> El valor total corresponde al precio por hora multiplicado por la duración del turno.</p>
+          <a className="button button--primary pricing-cta" href="#reservas">Quiero reservar <span aria-hidden="true">↗</span></a>
+        </section>
+
+        <section className="contact-section" id="contacto" aria-labelledby="contact-title">
+          <div className="contact-content">
+            <div>
+              <p className="eyebrow"><span className="section-number">05</span> ENCONTRANOS</p>
+              <h2 id="contact-title">Nos vemos<br /><span>en la arena.</span></h2>
+            </div>
+            <div className="contact-info">
+              <div className="contact-info__item">
+                <span className="contact-info__label">DIRECCIÓN</span>
+                <p>71-3178<br />2262-217319<br />Necochea, Buenos Aires</p>
+                <a href="https://maps.google.com/?q=71+3178+Necochea" target="_blank" rel="noreferrer">Ver en el mapa <span aria-hidden="true">↗</span></a>
+              </div>
+              <div className="contact-info__item">
+                <span className="contact-info__label">HORARIO</span>
+                <p>Todos los días<br />09:00 — 23:00 hs</p>
+              </div>
+              <div className="contact-info__item">
+                <span className="contact-info__label">REDES Y WHATSAPP</span>
+                <p>Próximamente<br />Estamos preparando nuestros canales.</p>
+              </div>
+            </div>
+          </div>
+          <div className="map-frame">
+            <iframe
+              title="Mapa de Necochea Arena Center en Necochea"
+              src="https://maps.google.com/maps?q=71%203178%20Necochea&t=&z=15&ie=UTF8&iwloc=&output=embed"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+            <span className="map-frame__label">NECOCHEA · BUENOS AIRES</span>
+          </div>
+        </section>
       </main>
-    </div>
+
+      <footer className="site-footer">
+        <a className="brand brand--footer" href="#home" aria-label="Volver al inicio">
+          <span className="brand__mark">N<span>A</span>C</span>
+          <span className="brand__name">NECOCHEA<br />ARENA CENTER</span>
+        </a>
+        <p>EL JUEGO SE VIVE MEJOR EN EQUIPO.</p>
+        <a href="#home">VOLVER ARRIBA ↑</a>
+        <span>© 2026 NAC</span>
+      </footer>
+    </>
   );
 }

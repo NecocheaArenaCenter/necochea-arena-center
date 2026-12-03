@@ -160,7 +160,7 @@ a {
   inset: 0;
   background:
     linear-gradient(90deg, rgba(7, 9, 9, 0.94) 0%, rgba(7, 9, 9, 0.7) 43%, rgba(7, 9, 9, 0.15) 100%),
-    linear-gradient(0deg, #090b0b 0%, transparent 24%, transparent 72%, rgba(7, 9, 9, 0.38) 100%);
+    linear-gradient(0deg, rgba(9, 11, 11, 0.72) 0%, transparent 12%, transparent 100%);
   content: "";
 }
 
@@ -411,7 +411,7 @@ a {
   position: absolute;
   z-index: 1;
   inset: 0;
-  background: linear-gradient(180deg, rgba(7, 9, 9, 0.05) 5%, rgba(7, 9, 9, 0.16) 35%, rgba(7, 9, 9, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(7, 9, 9, 0.38), rgba(7, 9, 9, 0.06) 18%, transparent 34%);
   content: "";
   pointer-events: none;
 }
@@ -530,7 +530,7 @@ a {
   display: flex;
   align-items: flex-start;
   gap: 14px;
-  margin: 0 0 54px;
+  margin: 26px 0 54px;
   padding: 16px 19px;
   border-left: 2px solid var(--accent);
   background: rgba(197, 244, 103, 0.045);
@@ -918,7 +918,7 @@ a {
   display: flex;
   align-items: center;
   gap: 22px;
-  margin-top: 26px;
+  margin-top: 48px;
   padding: 25px 28px;
   border: 1px solid rgba(197, 244, 103, 0.2);
   background:
@@ -1458,7 +1458,7 @@ a {
   .hero::before {
     background:
       linear-gradient(90deg, rgba(7, 9, 9, 0.87), rgba(7, 9, 9, 0.42)),
-      linear-gradient(0deg, #090b0b 0%, transparent 32%, rgba(7, 9, 9, 0.25) 100%);
+      linear-gradient(0deg, rgba(9, 11, 11, 0.78) 0%, transparent 16%, rgba(7, 9, 9, 0.2) 100%);
   }
 
   .hero__content {
@@ -1563,7 +1563,7 @@ a {
 
   .game-platform-notice {
     gap: 11px;
-    margin-bottom: 37px;
+    margin: 20px 0 37px;
     padding: 14px 13px;
   }
 
@@ -1663,7 +1663,7 @@ a {
   .game-catalog-invite {
     align-items: flex-start;
     gap: 14px;
-    margin-top: 18px;
+    margin-top: 36px;
     padding: 19px 16px;
   }
 

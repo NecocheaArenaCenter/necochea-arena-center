@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import type {
   BoxMaintenance,
@@ -308,7 +307,13 @@ export default function BookingCalendar({
 
   function handleReservationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!viewer || !selectedDate || !selectedBox || !selectedTier) return;
+    if (!selectedDate || !selectedBox || !selectedTier) return;
+    if (!viewer) {
+      setSuccessMessage("Esto es una demostración: no se creó ni guardó ninguna reserva.");
+      setSelectedBox(null);
+      setFormError(null);
+      return;
+    }
 
     const normalizedInvitees = inviteeUsernames.map((username) =>
       username.trim().toLowerCase()
@@ -537,10 +542,9 @@ export default function BookingCalendar({
                 </button>
               </div>
 
-              {viewer ? (
                 <form className="booking-form" onSubmit={handleReservationSubmit}>
                   <p className="booking-form__organizer">
-                    Organiza: <strong>{viewer.username}</strong>
+                    Organiza: <strong>{viewer?.username ?? "Invitado (demo)"}</strong>
                   </p>
 
                   <label>
@@ -570,7 +574,7 @@ export default function BookingCalendar({
                               autoComplete="off"
                               list={listId}
                               value={username}
-                              required
+                              required={viewer !== null}
                               placeholder="Escribí el nick registrado"
                               onChange={(event) =>
                                 setInviteeUsernames((current) =>
@@ -584,7 +588,7 @@ export default function BookingCalendar({
                               {inviteOptions
                                 .filter(
                                   (profile) =>
-                                    profile.username.toLowerCase() !== viewer.username.toLowerCase()
+                                    profile.username.toLowerCase() !== (viewer?.username.toLowerCase() ?? "")
                                 )
                                 .map((profile) => (
                                   <option key={profile.id} value={profile.username} />
@@ -643,17 +647,6 @@ export default function BookingCalendar({
                     se guarda en una base de datos real.
                   </p>
                 </form>
-              ) : (
-                <div className="booking-login-required">
-                  <p>Para reservar necesitás ingresar con una cuenta NAC.</p>
-                  <Link className="button button--primary" href="/login">
-                    Ingresar para reservar <span aria-hidden="true">↗</span>
-                  </Link>
-                  <Link className="booking-login-required__register" href="/registro">
-                    Crear cuenta
-                  </Link>
-                </div>
-              )}
             </section>
           )}
         </div>

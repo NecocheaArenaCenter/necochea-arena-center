@@ -1,4 +1,4 @@
-import { createClient as createLibsqlClient, type Client as LibsqlClient } from "@libsql/client/web";
+﻿import { createClient as createLibsqlClient, type Client as LibsqlClient } from "@libsql/client/web";
 import {
   DatabaseSync,
   type SQLInputValue,
@@ -16,7 +16,13 @@ export type { InArgs, InStatement } from "@libsql/client/web";
 
 export type DatabaseValue = Value | Uint8Array;
 export type DatabaseRow = Record<string, DatabaseValue>;
-export type DatabaseResult = { rows: DatabaseRow[] };
+export type DatabaseResult = {
+  rows: DatabaseRow[];
+  /** Rows touched by the statement (INSERT/UPDATE/DELETE). Always 0 for SELECT. */
+  rowsAffected: number;
+  /** Rowid of the last inserted row, when the driver reports it. */
+  lastInsertRowid?: number;
+};
 type DatabaseStatement = string | { sql: string; args?: InArgs };
 
 export interface DatabaseTransaction {
@@ -60,27 +66,40 @@ function sqliteArguments(args?: InArgs): SQLInputValue[] | Record<string, SQLInp
 }
 
 function databaseResult(
-  rows: Record<string, SQLOutputValue>[]
+  rows: Record<string, SQLOutputValue>[],
+  rowsAffected = 0
 ): DatabaseResult {
   return {
     rows: rows.map((row) => Object.fromEntries(Object.entries(row))),
+    rowsAffected,
   };
 }
 
-function executeLocal(database: DatabaseSync, statement: DatabaseStatement, args?: InArgs) {
+function executeLocal(
+  database: DatabaseSync,
+  statement: DatabaseStatement,
+  args?: InArgs
+): DatabaseResult {
   const parts = statementParts(statement, args);
   const prepared = database.prepare(parts.sql);
   const values = sqliteArguments(parts.args);
-  const rows = prepared.columns().length > 0
-    ? Array.isArray(values)
+
+  if (prepared.columns().length > 0) {
+    const rows = Array.isArray(values)
       ? prepared.all(...values)
-      : prepared.all(values)
-    : [];
-  if (prepared.columns().length === 0) {
-    if (Array.isArray(values)) prepared.run(...values);
-    else prepared.run(values);
+      : prepared.all(values);
+    return databaseResult(rows, 0);
   }
-  return databaseResult(rows);
+
+  const info = Array.isArray(values)
+    ? prepared.run(...values)
+    : prepared.run(values);
+  return {
+    rows: [],
+    rowsAffected: Number(info.changes),
+    lastInsertRowid:
+      info.lastInsertRowid === undefined ? undefined : Number(info.lastInsertRowid),
+  };
 }
 
 function openLocalDatabase(databasePath: string) {
@@ -93,8 +112,11 @@ function openLocalDatabase(databasePath: string) {
 class LocalTransaction implements DatabaseTransaction {
   private readonly database: DatabaseSync;
   private active = true;
+  private released = false;
+  private readonly onRelease?: () => void;
 
-  constructor(databasePath: string) {
+  constructor(databasePath: string, onRelease?: () => void) {
+    this.onRelease = onRelease;
     this.database = new DatabaseSync(databasePath);
     this.database.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE;");
   }
@@ -108,22 +130,36 @@ class LocalTransaction implements DatabaseTransaction {
     if (!this.active) throw new Error("The SQLite transaction is already closed.");
     this.database.exec("COMMIT");
     this.active = false;
+    this.releaseLock();
   }
 
   async rollback() {
     if (!this.active) return;
     this.database.exec("ROLLBACK");
     this.active = false;
+    this.releaseLock();
   }
 
   close() {
-    if (this.active) this.database.exec("ROLLBACK");
-    this.active = false;
+    if (this.active) {
+      try {
+        this.database.exec("ROLLBACK");
+      } finally {
+        this.active = false;
+      }
+    }
     this.database.close();
+    this.releaseLock();
   }
 
   get closed() {
     return !this.active;
+  }
+
+  private releaseLock() {
+    if (this.released) return;
+    this.released = true;
+    this.onRelease?.();
   }
 }
 
@@ -131,6 +167,14 @@ class LocalDatabaseClient implements DatabaseClient {
   private readonly database: DatabaseSync;
   private readonly databasePath: string;
   private closed = false;
+  /**
+   * In-process write serialization. The local driver uses synchronous node:sqlite,
+   * so two overlapping BEGIN IMMEDIATE calls would otherwise block the event loop
+   * and resolve as SQLITE_BUSY instead of letting the second writer see the first
+   * one's committed rows. Queueing write transactions keeps them FIFO so the
+   * reservation_slots primary key (not a busy timeout) arbitrates conflicts.
+   */
+  private writeTail: Promise<void> = Promise.resolve();
 
   constructor(databasePath: string) {
     const opened = openLocalDatabase(databasePath);
@@ -164,7 +208,14 @@ class LocalDatabaseClient implements DatabaseClient {
   }
 
   async transaction() {
-    return new LocalTransaction(this.databasePath);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waitForTurn = this.writeTail;
+    this.writeTail = waitForTurn.then(() => gate);
+    await waitForTurn;
+    return new LocalTransaction(this.databasePath, release);
   }
 
   close() {
@@ -174,9 +225,20 @@ class LocalDatabaseClient implements DatabaseClient {
   }
 }
 
-function mapRemoteResult(result: { rows: Array<Record<string, Value>> }): DatabaseResult {
+type RemoteResult = {
+  rows: Array<Record<string, Value>>;
+  rowsAffected?: number;
+  lastInsertRowid?: bigint | number | undefined;
+};
+
+function mapRemoteResult(result: RemoteResult): DatabaseResult {
   return {
     rows: result.rows.map((row) => Object.fromEntries(Object.entries(row))),
+    rowsAffected: typeof result.rowsAffected === "number" ? result.rowsAffected : 0,
+    lastInsertRowid:
+      result.lastInsertRowid === undefined || result.lastInsertRowid === null
+        ? undefined
+        : Number(result.lastInsertRowid),
   };
 }
 

@@ -178,11 +178,12 @@ async function seedInitialData() {
   for (const reservation of mockDatabase.reservations) {
     add(
       `INSERT OR IGNORE INTO reservations
-        (id, date, start_time, end_time, duration_hours, organizer_profile_id, status,
-         payment_method, hourly_price_ars, total_price_ars, source, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, date, end_date, start_time, end_time, duration_hours, organizer_profile_id, status,
+         payment_method, payment_status, hourly_price_ars, total_price_ars, source, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         reservation.id,
+        reservation.date,
         reservation.date,
         reservation.startTime,
         reservation.endTime,
@@ -190,6 +191,7 @@ async function seedInitialData() {
         reservation.organizerProfileId,
         reservation.status,
         reservation.paymentMethod,
+        reservation.status === "pending_payment" ? "pending" : "approved",
         reservation.hourlyPriceArs,
         reservation.totalPriceArs,
         reservation.source,

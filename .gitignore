@@ -44,3 +44,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# admin local shell (F2)
+/admin/node_modules/
+/admin/dist/

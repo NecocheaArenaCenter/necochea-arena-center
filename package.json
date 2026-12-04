@@ -13,7 +13,8 @@
     "start": "next start",
     "lint": "eslint",
     "db:setup": "tsx scripts/setup-db.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "admin": "npm --prefix admin run dev"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

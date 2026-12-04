@@ -1,0 +1,150 @@
+export type Screen =
+  | "dashboard"
+  | "reservations"
+  | "boxes"
+  | "games"
+  | "users"
+  | "settings"
+  | "content";
+
+export type ReservationStatus =
+  | "pending_payment"
+  | "reserved"
+  | "occupied"
+  | "completed"
+  | "cancelled";
+
+export type BoxState = "free" | "occupied" | "maintenance";
+
+export interface ReservationRow {
+  id: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  duration_hours: number;
+  status: ReservationStatus;
+  payment_status: string;
+  payment_method: string | null;
+  visibility: string;
+  hourly_price_ars: number;
+  total_price_ars: number;
+  extras_total_ars: number;
+  final_amount_ars: number | null;
+  source: string;
+  notes: string | null;
+  created_at: string;
+  organizer: string;
+  organizer_name: string;
+  players: string[];
+  boxes: string[];
+}
+
+export interface BoxWindow {
+  reservation_id: string;
+  start_time: string;
+  end_time: string;
+  status: ReservationStatus;
+  payment_status: string;
+  organizer: string;
+}
+
+export interface MaintenanceWindow {
+  maintenance_id: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface BoxInfo {
+  id: string;
+  side: "A" | "B";
+  number: number;
+  state: BoxState;
+  windows: BoxWindow[];
+  maintenance: MaintenanceWindow[];
+}
+
+export interface OverviewKpis {
+  reservations: number;
+  cancelled: number;
+  pending: number;
+  revenue: number;
+  occupied: number;
+  maintenance: number;
+  free: number;
+  totalBoxes: number;
+}
+
+export interface Overview {
+  date: string;
+  today: string;
+  reservations: ReservationRow[];
+  boxes: BoxInfo[];
+  kpis: OverviewKpis;
+  upcoming: ReservationRow[];
+}
+
+export interface SiteSettings {
+  id: number;
+  opening_time: string;
+  closing_time: string;
+  slot_duration_minutes: number;
+  allow_admin_extra_hours: number;
+  transfer_alias: string;
+}
+
+export interface Profile {
+  id: string;
+  username: string;
+  full_name: string;
+  phone: string;
+  role: "user" | "admin";
+  is_demo: number;
+  created_at: string;
+}
+
+export interface Game {
+  id: string;
+  title: string;
+  tagline: string;
+  genre: string;
+  subgenre: string;
+  average_match_duration: string;
+  learning_curve: string;
+  official_tournaments: number;
+  access_note: string | null;
+  image_path: string;
+  is_active: number;
+  is_featured: number;
+  position: number;
+  platforms: string[];
+  formats: string[];
+  perspectives: string[];
+}
+
+export interface PricingTier {
+  player_count: number;
+  label: string;
+  hourly_price_ars: number;
+  is_featured: number;
+}
+
+export interface Platform {
+  id: string;
+  name: string;
+  is_active: number;
+}
+
+export interface GamesPayload {
+  games: Game[];
+  pricing: PricingTier[];
+  platforms: Platform[];
+}
+
+export interface HealthPayload {
+  ok: boolean;
+  readonly: boolean;
+  database: string;
+  now: string;
+  counts: { profiles: number; games: number; boxes: number; reservations: number };
+  migrations: { name: string; applied_at: string }[];
+}

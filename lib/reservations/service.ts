@@ -237,14 +237,14 @@ async function assertNoMaintenance(
   }
 }
 
-function translateTransactionError(error: unknown, conflicts: readonly SlotConflict[]): unknown {
+function translateTransactionError(error: unknown): unknown {
   if (error instanceof ReservationError) return error;
   const kind = databaseErrorKind(error);
   if (kind === "busy") return new ServiceUnavailableError();
   if (kind === "unique") {
-    return conflicts.length > 0
-      ? new SlotConflictError([...conflicts])
-      : new ValidationError("Conflicto de datos al crear la reserva.");
+    // The reservation_slots claim converts its own PK violation to SlotConflictError
+    // before it reaches here, so a remaining unique failure is a data bug.
+    return new ValidationError("Conflicto de datos al crear la reserva.");
   }
   if (kind === "foreign_key" || kind === "check" || kind === "not_null") {
     return new ValidationError("Los datos de la reserva no son válidos.");
@@ -463,7 +463,7 @@ export async function createReservation(
     await transaction.commit();
   } catch (error) {
     if (!transaction.closed) await transaction.rollback();
-    throw translateTransactionError(error, conflicts);
+    throw translateTransactionError(error);
   } finally {
     transaction.close();
   }

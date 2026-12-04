@@ -826,7 +826,8 @@ Detalles verificados:
 
 El programa v1 tiene cinco módulos. La lógica de reservas, precios y disponibilidad sigue en el
 servicio de F1; el admin solo orquesta y presenta. El cierre completo con extras es F3; F2 entrega
-la superficie y el preview.
+la superficie y el preview. El módulo 8.6 (contenido/CMS) es una extensión **F2+**: se documenta acá
+para no perder el hilo, pero no forma parte de v1.
 
 ### 8.1 Reservas
 
@@ -891,6 +892,233 @@ en que el evento llegó. Un evento perdido no debe ocultar una transferencia pen
   I3 para auditar reintentos manuales. Las plantillas no críticas viven en el programa admin; la
   crítica (`welcome_verify`) vive en la web y no se edita desde acá.
 - **APIs:** `events:pull`, `events:ack`, `users:read`.
+
+### 8.6 Contenido del sitio (CMS) — F2+ (no v1)
+
+Esta sección describe una extensión **F2+**: que el admin pueda hacer cambios rápidos en el sitio
+público sin un deploy. No es parte de v1 y no se implementa en F1. Se documenta acá porque reutiliza
+la API, los tokens y el programa admin, pero agrega scopes, tablas de auditoría y una capa de tema.
+
+**Objetivo:** que una persona del local pueda agregar un juego (con plataformas, formatos,
+perspectivas y precio), editar horarios/contacto y cambiar colores del tema, con validación,
+auditoría y rollback. El programa debe poder sumar o quitar módulos sin romper los demás.
+
+#### 8.6.1 Alcance
+
+| Área | Qué edita | Dónde | Notas |
+|---|---|---|---|
+| Catálogo | Juegos, plataformas, formatos, perspectivas, tarifas | `games`, `platforms`, `game_platforms`, `game_team_formats`, `game_perspectives`, `pricing_tiers` | CRUD con validación, orden y archivo. |
+| Configuración | Horarios, duración de franja, contacto | `site_settings` (singleton) | Hoy no hay columnas de contacto; se proponen. |
+| Tema | Colores del sitio | `site_theme` (nueva) | Tokens que se traducen a CSS variables. |
+| Media | Imágenes de juegos | Object storage | `games.image_path` guarda URL/clave, no el binario. |
+| Extensibilidad | Módulos del admin | Programa admin | Registro de módulos + flags; agregar/quitar sin tocar los demás. |
+
+**No incluye:** reservas, pagos, usuarios, cierre ni notificaciones; esos tienen sus módulos. Tampoco
+incluye editar el HTML de la landing: el contenido editorial libre queda fuera hasta definir
+sanitización y moderación.
+
+#### 8.6.2 Modelo
+
+**Catálogo.** Se escriben las tablas existentes, sin duplicar el modelo:
+
+- `games` (`id` slug estable, `title`, `tagline`, `genre`, `subgenre`, `average_match_duration`,
+  `learning_curve`, `official_tournaments`, `access_note`, `image_path`, `is_active`,
+  `is_featured`, `position`).
+- `platforms` y `game_platforms` (N a N).
+- `game_team_formats` y `game_perspectives` (`(game_id, position)` como PK).
+- `pricing_tiers` (`player_count` 1-6, `hourly_price_ars`, `is_featured`).
+
+Reglas de modelo:
+
+- El `id` de un juego es **inmutable** una vez creado: `game_favorites` y `play_sessions` lo
+  referencian. El título se puede editar; el slug no se regenera solo. Si se necesita cambiar la
+  URL, se agrega una columna `slug` separada y se redirige la vieja.
+- `position` se reordena en una transacción y se ordena por `(parent_id, position)`, no solo por
+  `position` (I6/I10).
+- Un juego no se borra si tiene historial (`play_sessions`) o favoritos: se **archiva** con
+  `is_active = 0`. El borrado físico queda para entidades nunca usadas y con confirmación.
+- Las tarifas se editan, pero **no** reescriben reservas: la reserva guarda snapshot de
+  `hourly_price_ars` y `total_price_ars` (diseño de reservas §8). `pricing_tiers` no tiene
+  `is_active`; retirar un tier sin borrar la fila requiere agregar el flag o dejar la fila y
+  documentarlo.
+
+**Configuración.** `site_settings` sigue siendo el singleton (`id = 1`). Se agregan, si no existen:
+`contact_phone`, `contact_email`, `contact_whatsapp`, `address`, `instagram_url`, `updated_at`,
+`updated_by_profile_id`. `transfer_alias` ya está previsto en 0003.
+
+**Tema.** Propuesta de tabla singleton:
+
+```sql
+CREATE TABLE site_theme (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  tokens TEXT NOT NULL,              -- JSON: { "background": "#...", "accent": "#..." }
+  version INTEGER NOT NULL DEFAULT 1,
+  published_at TEXT,
+  updated_at TEXT NOT NULL,
+  updated_by_profile_id TEXT REFERENCES profiles(id)
+);
+```
+
+Los tokens permitidos se mapean a las CSS variables que ya usa el sitio en `app/globals.css`:
+`--background`, `--foreground`, `--muted`, `--accent`, `--line` (`--foreground` y `--muted` son los
+colores de texto). Se agrega `--accent-contrast` para el texto sobre `--accent` (hoy `::selection`
+usa `#090b0b` fijo). El layout raíz (`app/layout.tsx`) debe inyectar los valores como estilo inline
+en `<html>`; si la lectura falla o no hay tema publicado, usa los defaults de `:root`. El sitio
+nunca debe quedar sin render por un tema inválido.
+
+**Draft vs. published y preview.** Dos niveles, para no sobrediseñar:
+
+- **Mínimo (recomendado para "cambios rápidos"):** escribir directo en las tablas live, con
+  `is_active`/`published_at` como control de visibilidad. El preview se hace con un token firmado
+  de corta vida (`?preview=<token>`) que solo el admin autenticado puede obtener; la ruta de preview
+  no se indexa y no usa caché.
+- **Completo (si hay varios editores o programación):** `content_revisions` con
+  `entity`, `entity_id`, `payload` JSON, `status` (`draft | published`), `created_by`, `created_at`;
+  un puntero `published_revision_id`. Publicar aplica la revisión en una transacción y revalida.
+  Rollback = publicar una revisión anterior.
+
+No se agrega un `status` a `games` en v1 del CMS: `is_active` ya existe y filtrar por un estado
+nuevo obligaría a tocar todas las lecturas públicas. La revisión completa queda como decisión
+(CMS-2).
+
+**Auditoría (I3).** Las tablas de catálogo no tienen `updated_at`/`updated_by`. Se proponen:
+
+- `updated_at TEXT` y `updated_by_profile_id TEXT REFERENCES profiles(id)` en `games`,
+  `platforms`, `pricing_tiers` y `site_settings` (y `site_theme`).
+- `content_changes` para el historial antes/después:
+
+```sql
+CREATE TABLE content_changes (
+  id TEXT PRIMARY KEY,
+  entity TEXT NOT NULL,              -- 'game', 'platform', 'pricing_tier', 'site_settings', 'theme'
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('create', 'update', 'archive', 'delete', 'publish', 'rollback')),
+  before_json TEXT,
+  after_json TEXT,
+  actor_profile_id TEXT REFERENCES profiles(id),
+  api_token_id TEXT REFERENCES api_tokens(id),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX content_changes_entity_idx
+  ON content_changes (entity, entity_id, created_at);
+```
+
+Esto responde quién cambió un precio, quién publicó un tema y a qué valores volver. El actor puede
+ser una persona (programa admin) o un token (API); se guardan ambos cuando aplique.
+
+**Media.** `games.image_path` hoy apunta a `/images/games/...` (archivos estáticos). Para subir
+desde el admin hace falta **object storage** (Vercel Blob, Cloudflare R2 o Supabase Storage), no
+Turso. La base guarda la URL/clave; el binario vive en el storage. Validar MIME, tamaño y
+dimensiones, quitar EXIF, generar variantes y limpiar huérfanos. Es una decisión aparte (CMS-3).
+
+#### 8.6.3 API y scopes
+
+Se agregan scopes al modelo de §5.2:
+
+| Scope | Permite |
+|---|---|
+| `content:read` | Leer catálogo, settings y tema (incluye inactivos para el admin). |
+| `content:write` | Crear, editar y archivar catálogo/settings. |
+| `theme:write` | Cambiar los tokens del tema. |
+
+`content:write` y `theme:write` implican `content:read`. Se usan tokens separados de los de reservas:
+un editor de contenido no necesita `reservations:confirm` ni `payments:write`.
+
+| Método | Ruta | Scope | Descripción |
+|---|---|---|---|
+| GET | `/api/v1/content/games?includeInactive=` | `content:read` | Listar juegos. |
+| POST | `/api/v1/content/games` | `content:write` | Crear juego. |
+| PATCH | `/api/v1/content/games/{id}` | `content:write` | Editar campos; `id` inmutable. |
+| POST | `/api/v1/content/games/{id}/archive` | `content:write` | Archivar (`is_active=0`). |
+| POST | `/api/v1/content/games/{id}/restore` | `content:write` | Restaurar. |
+| GET/POST/PATCH | `/api/v1/content/platforms` | `content:read` / `content:write` | Plataformas. |
+| GET/POST/PATCH | `/api/v1/content/games/{id}/formats` | `content:read` / `content:write` | Formatos ordenados. |
+| GET/POST/PATCH | `/api/v1/content/games/{id}/perspectives` | `content:read` / `content:write` | Perspectivas ordenadas. |
+| GET/PUT | `/api/v1/content/pricing` | `content:read` / `content:write` | Tarifas 1-6. |
+| GET/PUT | `/api/v1/content/site-settings` | `content:read` / `content:write` | Horarios y contacto. |
+| GET/PUT | `/api/v1/content/theme` | `content:read` / `theme:write` | Tokens de color. |
+| POST | `/api/v1/content/theme/rollback` | `theme:write` | Volver a una versión. |
+| POST | `/api/v1/content/preview` | `content:read` | Emitir token de preview. |
+| GET | `/api/v1/content/changes?entity=&id=` | `content:read` | Historial de cambios. |
+
+**Validación.** Slugs `[a-z0-9-]`, títulos con longitud máxima, `position` entero, `player_count`
+1-6 y `hourly_price_ars >= 0`, un solo `is_featured` por índice parcial, tokens de tema contra una
+allowlist, colores en formato válido (hex/rgba/oklch), contraste mínimo, payload máximo. Nada de HTML
+libre: si se permite texto enriquecido, se sanitiza con allowlist en el servidor (XSS). Las
+escrituras usan `If-Match` con `updated_at` (o `version` en el tema) para detectar ediciones
+concurrentes (`409`).
+
+**Caché y revalidación.** Después del commit, el Route Handler invalida lo que usa el sitio público:
+`revalidatePath("/")` (hoy la landing es la única página pública) y `revalidateTag("catalog")` /
+`revalidateTag("theme")` si las lecturas usan `unstable_cache`/`cacheTag`. El layout raíz que
+inyecta el tema también se revalida. Si la revalidación falla, se loguea y se reintenta; no se
+revierte la escritura por un fallo de caché. El preview usa `noStore`/`dynamic` y `noindex`.
+
+**Rollback.** `content_changes` guarda `before_json`; un rollback reaplica ese snapshot en una
+transacción, incrementa `version` y revalida. Para el tema, se puede volver a la versión anterior
+(`site_theme.version`). El rollback también se audita (`action='rollback'`).
+
+#### 8.6.4 Riesgos
+
+- **Borrado destructivo.** Borrar un juego con historial de reservas (`play_sessions`) falla por la
+  FK restrictiva; con `game_favorites` borra favoritos en cascada. Borrar una plataforma borra
+  `game_platforms` en cascada. Recomendación: archivar (`is_active=0`) y reservar el `DELETE` para entidades sin uso,
+  con confirmación y auditoría.
+- **Precios e historia.** Cambiar `pricing_tiers` solo afecta reservas futuras; `reservations`
+  conserva el snapshot. Nunca recalcular `total_price_ars` de una reserva vieja.
+- **Contraste y accesibilidad.** Validar WCAG AA (4.5:1 texto normal, 3:1 grande), estados hover,
+  foco, `::selection` y modo claro/oscuro si existe. Un color lindo puede volver ilegible el sitio.
+- **XSS.** Si se permite HTML en descripciones, sanitizar con allowlist; preferir texto plano o
+  Markdown seguro. React escapa por defecto, pero `dangerouslySetInnerHTML` no.
+- **Imágenes.** Cuotas, tamaño, MIME, EXIF, alt text, CDN, costo y limpieza de huérfanos. Un archivo
+  enorme o un SVG con script es un riesgo.
+- **Caché obsoleta.** El sitio puede mostrar contenido viejo hasta la revalidación; el tema debe
+  inyectarse en el servidor para evitar "flash" de colores.
+- **Concurrencia.** Dos editores pueden pisarse; `version`/`If-Match` y `409` evitan el
+  last-write-wins silencioso.
+- **Seed demo (C1).** Las filas demo no deben mezclarse con el contenido real ni reaparecer al
+  editar; el CMS opera solo sobre contenido real.
+
+#### 8.6.5 Fase y dependencias
+
+**Fase:** F2+ / módulo futuro. **No** es F1 y no se implementa en v1. Depende de:
+
+- F2: programa admin, API y tokens/scopes.
+- Esquema de catálogo existente (`games`, `platforms`, `pricing_tiers`, etc.).
+- Campos de auditoría I3 y migración de `site_theme`/`content_changes`/contacto.
+- Capa de tema del sitio público (`app/globals.css` + `app/layout.tsx`).
+- Object storage para imágenes (decisión separada).
+
+**Secuencia recomendada:** catálogo (juegos/tarifas) -> settings -> tema -> media -> draft/publish y
+rollback. Empezar por lo que más duele: cargar juegos y precios sin deploy.
+
+**Decisiones abiertas:**
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| CMS-1 | Alcance del tema | Global (un tema) en v1; por sección o dark/light después. |
+| CMS-2 | Draft/publish | Directo + auditoría + preview en v1; revisiones si hay varios editores. |
+| CMS-3 | Storage de imágenes | Vercel Blob/R2/Supabase; binarios fuera de Turso. |
+| CMS-4 | Quién edita | Rol/permiso `content_editor`; token separado; aprobación si hay más de uno. |
+| CMS-5 | Texto enriquecido | Plano/Markdown seguro; HTML solo con sanitización. |
+| CMS-6 | Borrar vs. archivar | Archivar por defecto; borrado físico solo sin uso. |
+| CMS-7 | Retención de historial | 1 año de `content_changes`; rollback disponible. |
+| CMS-8 | Cuotas de imágenes | Límite por juego y total; limpieza de huérfanos. |
+| CMS-9 | ID/slug | `id` inmutable; `slug` separado si se necesita URL. |
+| CMS-10 | Auditoría | `updated_by`/`updated_at` + `content_changes` (I3). |
+
+#### 8.6.6 Trazabilidad
+
+- [database-schema.md](database-schema.md) §3.2: `games`, `platforms`, `game_platforms`,
+  `game_team_formats`, `game_perspectives`, `pricing_tiers`.
+- [database-schema.md](database-schema.md) §3.5: `site_settings`.
+- [database-schema.md](database-schema.md) I3 (auditoría), I6/I10 (orden), I7 (invariantes),
+  C1 (seed demo).
+- [reservations-backend.md](reservations-backend.md) §8: snapshots de precio y
+  `site_settings.transfer_alias`.
+- `app/globals.css`: variables `--background`, `--foreground`, `--muted`, `--accent`, `--line`.
+- `app/layout.tsx`: inyección del tema en `<html>`.
+- [plan-phases.md](../plan-phases.md): F2 (admin) y F5 (auditoría).
 
 ## 9. Módulos futuros (no v1)
 

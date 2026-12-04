@@ -97,6 +97,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - [docs/context/accounts-slice.md](context/accounts-slice.md) — SQLite/libSQL, autenticación y perfiles.
 - [docs/context/mock-data-slice.md](context/mock-data-slice.md) — estructura y alcance de los datos simulados.
 - [docs/design/database-schema.md](design/database-schema.md) — referencia del esquema, ERD y revisión de diseño de la base.
+- [docs/design/admin-program.md](design/admin-program.md) — diseño del programa de administración (F2), outbox, API y correo.
 
 ## Common Lookups
 

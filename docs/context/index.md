@@ -19,6 +19,7 @@ flujo general y trabajo todavía pendiente; no pretende documentar cada archivo.
 | [plan-phases.md](../plan-phases.md) | Plan por fases: reservas, admin separado y caché LAN. |
 | [design/reservations-backend.md](../design/reservations-backend.md) | Diseño del backend de reservas, API, pagos y cierre diario. |
 | [database-schema.md](../design/database-schema.md) | Referencia del esquema, ERD por dominio y revisión de diseño de la base. |
+| [design/admin-program.md](../design/admin-program.md) | Programa de administración (F2): opciones de arquitectura, outbox, API y correo. |
 
 El punto de entrada técnico completo es [docs/project.md](../project.md). Las instrucciones para
 configurar SQLite local o Turso/libSQL están en [README.md](../../README.md).

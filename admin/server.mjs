@@ -180,13 +180,15 @@ function decorateReservation(row) {
   return {
     ...row,
     players: all(
-      `SELECT pr.username
+      `SELECT COALESCE(pr.username, rp.guest_name) AS name
          FROM reservation_players rp
-         JOIN profiles pr ON pr.id = rp.profile_id
+         LEFT JOIN profiles pr ON pr.id = rp.profile_id
         WHERE rp.reservation_id = ?
         ORDER BY rp.position`,
       row.id
-    ).map((player) => player.username),
+    )
+      .map((player) => player.name)
+      .filter((name) => typeof name === "string" && name.length > 0),
     boxes: all(
       `SELECT box_id FROM reservation_boxes WHERE reservation_id = ? ORDER BY position`,
       row.id
@@ -515,26 +517,81 @@ function validateCreateBody(body) {
   }
 
   let players = [];
-  if (body.player_usernames === undefined || body.player_usernames === null) {
-    fields.player_usernames = "Enviá la lista de jugadores (puede incluir al organizador).";
-  } else if (!Array.isArray(body.player_usernames)) {
-    fields.player_usernames = "player_usernames debe ser un arreglo.";
-  } else {
-    const seen = new Set();
-    for (const value of body.player_usernames) {
-      if (typeof value !== "string" || value.trim().length === 0 || value.length > 80) {
-        fields.player_usernames = "Cada jugador debe ser un usuario válido.";
-        break;
+  let teamPlayers = null;
+  const hasTeamPlayers = body.team_players !== undefined && body.team_players !== null;
+  if (hasTeamPlayers) {
+    if (!Array.isArray(body.team_players)) {
+      fields.team_players = "team_players debe ser un arreglo.";
+    } else {
+      teamPlayers = [];
+      const registeredSeen = new Set();
+      for (const value of body.team_players) {
+        if (value === null || typeof value !== "object" || Array.isArray(value)) {
+          fields.team_players = "Cada jugador debe ser un objeto.";
+          break;
+        }
+        const kind =
+          value.kind === "guest" ? "guest" : value.kind === "registered" ? "registered" : null;
+        if (kind === null) {
+          fields.team_players = 'Cada jugador debe indicar kind "registered" o "guest".';
+          break;
+        }
+        if (kind === "guest") {
+          const name = typeof value.name === "string" ? value.name.trim() : "";
+          if (name.length === 0 || name.length > 80) {
+            fields.team_players = "Cada invitado necesita un nombre (máx. 80 caracteres).";
+            break;
+          }
+          let phone = null;
+          if (value.phone !== undefined && value.phone !== null) {
+            if (typeof value.phone !== "string" || value.phone.length > 40) {
+              fields.team_players = "El teléfono del invitado es inválido.";
+              break;
+            }
+            phone = value.phone.trim() || null;
+          }
+          teamPlayers.push({ kind: "guest", name, phone });
+        } else {
+          const username = typeof value.username === "string" ? value.username.trim() : "";
+          if (username.length === 0 || username.length > 80) {
+            fields.team_players = "Cada jugador registrado debe tener un usuario válido.";
+            break;
+          }
+          const key = username.toLowerCase();
+          if (registeredSeen.has(key)) {
+            fields.team_players = `El jugador "${username}" está repetido.`;
+            break;
+          }
+          registeredSeen.add(key);
+          teamPlayers.push({ kind: "registered", username });
+        }
       }
-      const key = value.trim().toLowerCase();
-      if (seen.has(key)) {
-        fields.player_usernames = `El jugador "${value}" está repetido.`;
-        break;
+      if (teamPlayers && teamPlayers.length > 20) {
+        fields.team_players = "Demasiados jugadores en la lista.";
       }
-      seen.add(key);
-      players.push(value.trim());
     }
-    if (players.length > 20) fields.player_usernames = "Demasiados jugadores en la lista.";
+  } else if (body.player_usernames !== undefined && body.player_usernames !== null) {
+    if (!Array.isArray(body.player_usernames)) {
+      fields.player_usernames = "player_usernames debe ser un arreglo.";
+    } else {
+      const seen = new Set();
+      for (const value of body.player_usernames) {
+        if (typeof value !== "string" || value.trim().length === 0 || value.length > 80) {
+          fields.player_usernames = "Cada jugador debe ser un usuario válido.";
+          break;
+        }
+        const key = value.trim().toLowerCase();
+        if (seen.has(key)) {
+          fields.player_usernames = `El jugador "${value}" está repetido.`;
+          break;
+        }
+        seen.add(key);
+        players.push(value.trim());
+      }
+      if (players.length > 20) fields.player_usernames = "Demasiados jugadores en la lista.";
+    }
+  } else {
+    fields.player_usernames = "Enviá la lista de jugadores (registrados o invitados).";
   }
 
   let boxIds = null;
@@ -583,6 +640,7 @@ function validateCreateBody(body) {
     duration: body.duration_hours,
     organizer: body.organizer_username.trim(),
     players,
+    teamPlayers,
     teamSize,
     boxIds,
     paymentApproved,
@@ -691,38 +749,65 @@ function prepareReservation(input) {
   const organizer = findProfile(input.organizer);
   if (!organizer) {
     fail(422, `El organizador "${input.organizer}" no existe.`, {
-      organizer_username: "El organizador no existe.",
+      organizer_username: "El organizador no existe o no está registrado.",
     });
   }
 
-  const players = [organizer.id];
-  const seen = new Set(players);
-  for (const username of input.players) {
-    const profile = findProfile(username);
-    if (!profile) {
-      fail(422, `El jugador "${username}" no existe.`, {
-        player_usernames: `El jugador "${username}" no existe.`,
-      });
+  // Position 0 is always the registered organizer. Remaining slots may be
+  // registered profiles or guests (name + optional phone).
+  const members = [{ profileId: organizer.id }];
+  const seenRegistered = new Set([organizer.id]);
+
+  if (input.teamPlayers) {
+    for (const member of input.teamPlayers) {
+      if (member.kind === "guest") {
+        members.push({ guestName: member.name, guestPhone: member.phone ?? null });
+        continue;
+      }
+      const profile = findProfile(member.username);
+      if (!profile) {
+        fail(422, `El jugador "${member.username}" no existe.`, {
+          player_usernames: `El jugador "${member.username}" no existe.`,
+        });
+      }
+      if (seenRegistered.has(profile.id)) {
+        fail(422, `El jugador "${member.username}" está repetido.`, {
+          player_usernames: `El jugador "${member.username}" está repetido.`,
+        });
+      }
+      seenRegistered.add(profile.id);
+      members.push({ profileId: profile.id });
     }
-    if (!seen.has(profile.id)) {
-      seen.add(profile.id);
-      players.push(profile.id);
+  } else {
+    // Legacy payload: the list may already include the organizer.
+    for (const username of input.players) {
+      const profile = findProfile(username);
+      if (!profile) {
+        fail(422, `El jugador "${username}" no existe.`, {
+          player_usernames: `El jugador "${username}" no existe.`,
+        });
+      }
+      if (profile.id === organizer.id) continue;
+      if (seenRegistered.has(profile.id)) {
+        fail(422, `El jugador "${username}" está repetido.`, {
+          player_usernames: `El jugador "${username}" está repetido.`,
+        });
+      }
+      seenRegistered.add(profile.id);
+      members.push({ profileId: profile.id });
     }
   }
-  if (players.length > MAX_PLAYERS) {
+
+  const playerCount = members.length;
+  if (playerCount > MAX_PLAYERS) {
     fail(422, `La reserva admite como máximo ${MAX_PLAYERS} jugadores (incluido el organizador).`, {
       player_usernames: `Máximo ${MAX_PLAYERS} jugadores en total.`,
     });
   }
-
-  if (
-    input.teamSize !== null &&
-    input.teamSize !== undefined &&
-    players.length !== input.teamSize
-  ) {
+  if (input.teamSize !== null && input.teamSize !== undefined && playerCount !== input.teamSize) {
     fail(
       422,
-      `El equipo declarado tiene ${input.teamSize} jugador(es) pero se enviaron ${players.length}.`,
+      `El equipo declarado tiene ${input.teamSize} jugador(es) pero se enviaron ${playerCount}.`,
       {
         player_usernames: `Se esperaban ${input.teamSize} jugadores en total (incluido el organizador).`,
         team_size: "El tamaño del equipo no coincide con la cantidad de jugadores.",
@@ -744,9 +829,9 @@ function prepareReservation(input) {
 
   let boxIds;
   if (input.boxIds) {
-    if (input.boxIds.length !== players.length) {
-      fail(422, `Elegí exactamente ${players.length} PC(s), una por jugador.`, {
-        box_ids: `Se esperaban ${players.length} PC(s).`,
+    if (input.boxIds.length !== playerCount) {
+      fail(422, `Elegí exactamente ${playerCount} PC(s), una por jugador.`, {
+        box_ids: `Se esperaban ${playerCount} PC(s).`,
       });
     }
     const known = new Set(boxes.map((box) => box.id));
@@ -765,17 +850,17 @@ function prepareReservation(input) {
     }
   } else {
     const free = boxes.filter((box) => !boxConflict(box.id, slots, slotDurationMinutes));
-    if (free.length < players.length) {
+    if (free.length < playerCount) {
       fail(
         409,
-        `No hay suficientes PCs libres para ese horario (se necesitan ${players.length}, hay ${free.length}).`,
+        `No hay suficientes PCs libres para ese horario (se necesitan ${playerCount}, hay ${free.length}).`,
         { box_ids: "No hay PCs libres suficientes para ese horario." }
       );
     }
-    boxIds = free.slice(0, players.length).map((box) => box.id);
+    boxIds = free.slice(0, playerCount).map((box) => box.id);
   }
 
-  const tier = one(`SELECT hourly_price_ars FROM pricing_tiers WHERE player_count = ?`, players.length);
+  const tier = one(`SELECT hourly_price_ars FROM pricing_tiers WHERE player_count = ?`, playerCount);
   if (!tier) {
     fail(422, "No hay tarifa configurada para esa cantidad de jugadores.", {
       player_usernames: "No hay tarifa para esa cantidad de jugadores.",
@@ -789,13 +874,14 @@ function prepareReservation(input) {
     end,
     slots,
     boxIds,
-    players,
+    organizerId: organizer.id,
+    players: members,
+    playerCount,
     hourlyPriceArs,
     totalPriceArs,
     settings,
   };
 }
-
 function withWriteTransaction(work) {
   const database = getDb();
   let open = false;
@@ -850,7 +936,7 @@ function createReservationRecord(body) {
         prepared.startTime,
         prepared.end.time,
         prepared.duration,
-        prepared.players[0],
+        prepared.organizerId,
         status,
         paymentStatus,
         prepared.hourlyPriceArs,
@@ -863,13 +949,24 @@ function createReservationRecord(body) {
         nowIso
       );
 
-      for (const [position, profileId] of prepared.players.entries()) {
-        run(
-          `INSERT INTO reservation_players (reservation_id, profile_id, position) VALUES (?, ?, ?)`,
-          id,
-          profileId,
-          position
-        );
+      for (const [position, member] of prepared.players.entries()) {
+        if (member.profileId) {
+          run(
+            `INSERT INTO reservation_players (reservation_id, profile_id, position) VALUES (?, ?, ?)`,
+            id,
+            member.profileId,
+            position
+          );
+        } else {
+          run(
+            `INSERT INTO reservation_players (reservation_id, guest_name, guest_phone, position)
+             VALUES (?, ?, ?, ?)`,
+            id,
+            member.guestName,
+            member.guestPhone,
+            position
+          );
+        }
       }
 
       for (const [position, boxId] of prepared.boxIds.entries()) {
@@ -1156,19 +1253,37 @@ const server = createServer((request, response) => {
   });
 });
 
-server.listen(PORT, HOST, () => {
-  console.log(`NAC admin API (lecturas + escrituras locales) en http://${HOST}:${PORT}`);
-  console.log(`Base: ${DB_PATH}`);
-  console.log("WAL activo · busy_timeout 5000 ms · escrituras con BEGIN IMMEDIATE");
-});
-
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    try {
-      db?.close();
-    } catch {
-      // ignore
-    }
-    server.close(() => process.exit(0));
-  });
+function closeAdminDb() {
+  try {
+    db?.close();
+  } catch {
+    // ignore
+  }
+  db = null;
+  dbError = null;
 }
+
+// When imported by tests we only expose the helpers. The HTTP listener and signal
+// handlers run for direct execution (`node server.mjs`) only.
+if (!process.env.VITEST) {
+  server.listen(PORT, HOST, () => {
+    console.log(`NAC admin API (lecturas + escrituras locales) en http://${HOST}:${PORT}`);
+    console.log(`Base: ${DB_PATH}`);
+    console.log("WAL activo · busy_timeout 5000 ms · escrituras con BEGIN IMMEDIATE");
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      closeAdminDb();
+      server.close(() => process.exit(0));
+    });
+  }
+}
+
+export {
+  createReservationRecord,
+  validateCreateBody,
+  prepareReservation,
+  closeAdminDb,
+  HttpError,
+};

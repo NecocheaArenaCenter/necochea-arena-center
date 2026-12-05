@@ -145,22 +145,34 @@ async function ReservationsContent() {
                     </span>
                     <ul>
                       {reservation.players.map((player) => (
-                        <li className="reservation-player" key={player.profileId}>
+                        <li
+                          className="reservation-player"
+                          key={player.profileId ?? `guest-${player.position}`}
+                        >
                           <span className="reservation-player__name">
                             {player.username}
                             {player.isOrganizer && (
                               <span className="reservation-player__organizer"> (organizador)</span>
                             )}
+                            {player.isGuest && (
+                              <span className="reservation-player__guest"> (invitado)</span>
+                            )}
                           </span>
-                          <span className="attendance-pill attendance-pill--pending">Pendiente</span>
-                          <button
-                            className="attendance-button"
-                            type="button"
-                            disabled
-                            title="La confirmación de asistencia estará disponible en la próxima tanda."
-                          >
-                            Confirmo que voy
-                          </button>
+                          {player.isGuest ? null : (
+                            <>
+                              <span className="attendance-pill attendance-pill--pending">
+                                Pendiente
+                              </span>
+                              <button
+                                className="attendance-button"
+                                type="button"
+                                disabled
+                                title="La confirmación de asistencia estará disponible en la próxima tanda."
+                              >
+                                Confirmo que voy
+                              </button>
+                            </>
+                          )}
                         </li>
                       ))}
                     </ul>

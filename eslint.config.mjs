@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Nested admin app (Vite/React) has its own toolchain and pre-existing lint debt.
+    "admin/**",
+    "admin/dist/**",
   ]),
 ]);
 

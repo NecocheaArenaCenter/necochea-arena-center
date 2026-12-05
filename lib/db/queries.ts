@@ -149,13 +149,16 @@ export async function getCatalogData() {
   return { platforms, games, favorites, pricing };
 }
 
-export async function getCalendarData(today: string, canViewPastDays: boolean) {
+export async function getCalendarData(
+  today: string,
+  canViewPastDays: boolean,
+  viewer: { id: string } | null
+) {
   const database = getDatabase();
-  const [profileResult, inviteProfileResult, boxResult, maintenanceResult, maintenanceBoxResult,
+  const [profileResult, boxResult, maintenanceResult, maintenanceBoxResult,
     reservationResult, reservationPlayerResult, reservationBoxResult, pricingResult, settingsResult] =
     await Promise.all([
-      database.execute("SELECT id, username FROM profiles ORDER BY username"),
-      database.execute("SELECT id, username FROM profiles WHERE is_demo = 0 ORDER BY username"),
+      database.execute("SELECT id, username, full_name, is_demo FROM profiles ORDER BY username"),
       database.execute("SELECT id, side, number FROM pc_boxes ORDER BY side, number"),
       database.execute(
         canViewPastDays
@@ -179,14 +182,14 @@ export async function getCalendarData(today: string, canViewPastDays: boolean) {
       ),
     ]);
 
-  const playerOptions = profileResult.rows.map((row) => ({
+  type CalendarProfile = { id: string; username: string; fullName: string; isDemo: boolean };
+  const allProfiles: CalendarProfile[] = profileResult.rows.map((row) => ({
     id: stringValue(row.id, "id"),
     username: stringValue(row.username, "username"),
+    fullName: stringValue(row.full_name, "full_name"),
+    isDemo: numberValue(row.is_demo, "is_demo") === 1,
   }));
-  const inviteOptions = inviteProfileResult.rows.map((row) => ({
-    id: stringValue(row.id, "id"),
-    username: stringValue(row.username, "username"),
-  }));
+
   const boxes: PcBox[] = boxResult.rows.map((row) => ({
     id: stringValue(row.id, "id"),
     side: boxSideValue(row.side),
@@ -211,11 +214,13 @@ export async function getCalendarData(today: string, canViewPastDays: boolean) {
     };
   });
 
-  const reservationPlayersById = new Map<string, string[]>();
+  const reservationPlayersById = new Map<string, (string | null)[]>();
   for (const row of reservationPlayerResult.rows) {
     const reservationId = stringValue(row.reservation_id, "reservation_id");
     const profileIds = reservationPlayersById.get(reservationId) ?? [];
-    profileIds.push(stringValue(row.profile_id, "profile_id"));
+    // A null profile_id is a guest slot. Keep the position so the calendar can
+    // still map each PC to its player and render "Invitado" without PII.
+    profileIds.push(row.profile_id === null ? null : stringValue(row.profile_id, "profile_id"));
     reservationPlayersById.set(reservationId, profileIds);
   }
   const reservationBoxesById = new Map<string, string[]>();
@@ -254,6 +259,36 @@ export async function getCalendarData(today: string, canViewPastDays: boolean) {
       source,
     };
   });
+
+  const visibleReservationIds = new Set(reservations.map((reservation) => reservation.id));
+  const referencedProfileIds = new Set<string>();
+  for (const reservation of reservations) {
+    referencedProfileIds.add(reservation.organizerProfileId);
+  }
+  for (const row of reservationPlayerResult.rows) {
+    const reservationId = stringValue(row.reservation_id, "reservation_id");
+    if (!visibleReservationIds.has(reservationId)) continue;
+    if (row.profile_id === null) continue;
+    referencedProfileIds.add(stringValue(row.profile_id, "profile_id"));
+  }
+
+  // Logged-in viewers may search the full directory (real + demo) for teammates.
+  // Anonymous visitors get no invite directory (C2); their playerOptions are
+  // limited to usernames already referenced by visible reservations.
+  const playerOptions = viewer
+    ? allProfiles.map((profile) => ({ id: profile.id, username: profile.username }))
+    : allProfiles
+        .filter((profile) => referencedProfileIds.has(profile.id))
+        .map((profile) => ({ id: profile.id, username: profile.username }));
+  const inviteOptions = viewer
+    ? allProfiles.map((profile) => ({
+        id: profile.id,
+        username: profile.username,
+        fullName: profile.fullName,
+        isDemo: profile.isDemo,
+      }))
+    : [];
+
   const settings = settingsResult.rows[0];
   if (!settings) {
     throw new Error("Missing required NAC site settings in the database.");
@@ -308,10 +343,11 @@ export async function getProfileAddress(profileId: string): Promise<string | und
 }
 
 export type UserReservationPlayer = {
-  profileId: string;
+  profileId: string | null;
   username: string;
   position: number;
   isOrganizer: boolean;
+  isGuest: boolean;
 };
 
 export type UserReservationBox = { id: string; side: "A" | "B"; number: number };
@@ -383,9 +419,9 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
 
   const [playerResult, boxResult] = await Promise.all([
     database.execute({
-      sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, p.username
+      sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, rp.guest_name, p.username
             FROM reservation_players rp
-            JOIN profiles p ON p.id = rp.profile_id
+            LEFT JOIN profiles p ON p.id = rp.profile_id
             WHERE rp.reservation_id IN (${placeholders})
             ORDER BY rp.position`,
       args: reservationIds,
@@ -404,11 +440,18 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
   for (const row of playerResult.rows) {
     const reservationId = stringValue(row.reservation_id, "reservation_id");
     const players = playersByReservation.get(reservationId) ?? [];
+    const isGuest = row.profile_id === null;
+    const profileId = isGuest ? null : stringValue(row.profile_id, "profile_id");
+    const guestName =
+      row.guest_name === null || row.guest_name === undefined
+        ? null
+        : stringValue(row.guest_name, "guest_name");
     players.push({
-      profileId: stringValue(row.profile_id, "profile_id"),
-      username: stringValue(row.username, "username"),
+      profileId,
+      username: isGuest ? guestName ?? "Invitado" : stringValue(row.username, "username"),
       position: numberValue(row.position, "position"),
       isOrganizer: false,
+      isGuest,
     });
     playersByReservation.set(reservationId, players);
   }
@@ -430,7 +473,7 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
     const organizerProfileId = stringValue(row.organizer_profile_id, "organizer_profile_id");
     const players = (playersByReservation.get(id) ?? []).map((player) => ({
       ...player,
-      isOrganizer: player.profileId === organizerProfileId,
+      isOrganizer: player.profileId !== null && player.profileId === organizerProfileId,
     }));
 
     return {

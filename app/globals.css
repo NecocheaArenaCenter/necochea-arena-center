@@ -2689,6 +2689,14 @@ a {
   text-transform: uppercase;
 }
 
+.reservation-player__guest {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
 .attendance-pill {
   display: inline-flex;
   align-items: center;
@@ -3574,6 +3582,118 @@ a {
   font-weight: 800;
   letter-spacing: 1px;
   text-transform: uppercase;
+}
+
+.booking-form__teammate {
+  display: grid;
+  gap: 6px;
+}
+
+.booking-form__teammate > label {
+  color: #c2c7bd;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.booking-autocomplete {
+  position: relative;
+}
+
+.booking-autocomplete input {
+  width: 100%;
+  padding-right: 34px;
+}
+
+.booking-autocomplete__clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: #9da394;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.booking-autocomplete__clear:hover {
+  color: #f0f1eb;
+}
+
+.booking-autocomplete__list {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0c100e;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+.booking-autocomplete__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: #f0f1eb;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.booking-autocomplete__option--active,
+.booking-autocomplete__option:hover {
+  background: rgba(197, 244, 103, 0.12);
+}
+
+.booking-autocomplete__username {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.booking-autocomplete__name {
+  flex: 1;
+  overflow: hidden;
+  color: #9da394;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.booking-autocomplete__demo {
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 209, 102, 0.4);
+  background: rgba(255, 209, 102, 0.1);
+  color: #ffd166;
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.booking-autocomplete__empty {
+  padding: 8px 10px;
+  color: #9da394;
+  font-size: 10px;
+}
+
+.booking-form__login-hint {
+  margin: 0;
+  padding: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  color: #9da394;
+  font-size: 9px;
+  line-height: 1.6;
 }
 
 .booking-form__allocation,

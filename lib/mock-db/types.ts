@@ -86,7 +86,7 @@ export type Reservation = {
   endTime: string;
   durationHours: number;
   organizerProfileId: string;
-  playerProfileIds: string[];
+  playerProfileIds: (string | null)[];
   boxIds: string[];
   status: ReservationStatus;
   paymentMethod: PaymentMethod;

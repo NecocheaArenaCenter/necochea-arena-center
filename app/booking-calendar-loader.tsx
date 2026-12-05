@@ -24,7 +24,7 @@ export default async function BookingCalendarLoader() {
     ? { id: profile.id, username: profile.username, role: profile.role }
     : null;
   const canViewPastDays = viewer?.role === "admin";
-  const calendar = await getCalendarData(today, canViewPastDays);
+  const calendar = await getCalendarData(today, canViewPastDays, viewer);
 
   return (
     <BookingCalendar

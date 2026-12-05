@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import type {
   BoxMaintenance,
@@ -19,6 +26,8 @@ type Viewer = {
 type PlayerOption = {
   id: string;
   username: string;
+  fullName?: string;
+  isDemo?: boolean;
 };
 
 type BookingCalendarProps = {
@@ -147,9 +156,206 @@ function getBoxPlayerUsername(
   if (!reservation) return null;
 
   const playerIndex = reservation.boxIds.indexOf(boxId);
-  const playerId =
-    reservation.playerProfileIds[playerIndex] ?? reservation.organizerProfileId;
-  return playerOptions.find((player) => player.id === playerId)?.username ?? null;
+  const playerId = reservation.playerProfileIds[playerIndex];
+  // A null slot is a guest (created by the admin, no account): never expose PII.
+  if (playerId === null) return "Invitado";
+  const effectiveId = playerId ?? reservation.organizerProfileId;
+  return playerOptions.find((player) => player.id === effectiveId)?.username ?? null;
+}
+
+type TeammateAutocompleteProps = {
+  id: string;
+  label: string;
+  value: string;
+  options: readonly PlayerOption[];
+  exclude: readonly string[];
+  placeholder?: string;
+  required?: boolean;
+  onChange: (username: string) => void;
+};
+
+function TeammateAutocomplete({
+  id,
+  label,
+  value,
+  options,
+  exclude,
+  placeholder,
+  required,
+  onChange,
+}: TeammateAutocompleteProps) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(0);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const listId = `${id}-listbox`;
+
+  // Debounce the filter text. The timeout callback (not the effect body) updates state.
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebouncedQuery(query), 150);
+    return () => window.clearTimeout(handle);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handlePointerDown(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, [open]);
+
+  const excludeSet = useMemo(
+    () => new Set(exclude.map((name) => name.toLowerCase())),
+    [exclude]
+  );
+
+  const matches = useMemo(() => {
+    const needle = debouncedQuery.trim().toLowerCase();
+    return options
+      .filter((option) => {
+        const username = option.username.toLowerCase();
+        if (excludeSet.has(username)) return false;
+        if (!needle) return true;
+        return (
+          username.includes(needle) ||
+          (option.fullName ?? "").toLowerCase().includes(needle)
+        );
+      })
+      .slice(0, 8);
+  }, [options, debouncedQuery, excludeSet]);
+
+  const activeIndex = matches.length === 0 ? -1 : Math.min(highlighted, matches.length - 1);
+
+  function commit(option: PlayerOption) {
+    onChange(option.username);
+    setQuery(option.username);
+    setDebouncedQuery(option.username);
+    setOpen(false);
+    setHighlighted(0);
+  }
+
+  function clear() {
+    onChange("");
+    setQuery("");
+    setDebouncedQuery("");
+    setOpen(false);
+    setHighlighted(0);
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setHighlighted(0);
+        return;
+      }
+      setHighlighted((index) => Math.min(index + 1, Math.max(matches.length - 1, 0)));
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlighted((index) => Math.max(index - 1, 0));
+      return;
+    }
+    if (event.key === "Enter" && open && activeIndex >= 0 && matches[activeIndex]) {
+      event.preventDefault();
+      commit(matches[activeIndex]);
+      return;
+    }
+    if (event.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div className="booking-form__teammate">
+      <label htmlFor={id}>{label}</label>
+      <div className="booking-autocomplete" ref={containerRef}>
+        <input
+          id={id}
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined
+          }
+          autoComplete="off"
+          value={value}
+          required={required}
+          placeholder={placeholder ?? "Escribí el nick registrado"}
+          onFocus={() => {
+            setOpen(true);
+            setQuery("");
+            setDebouncedQuery("");
+            setHighlighted(0);
+          }}
+          onChange={(event) => {
+            const nextValue = event.target.value;
+            onChange(nextValue);
+            setQuery(nextValue);
+            setOpen(true);
+            setHighlighted(0);
+          }}
+          onKeyDown={handleKeyDown}
+        />
+        {value ? (
+          <button
+            type="button"
+            className="booking-autocomplete__clear"
+            aria-label={`Limpiar ${label}`}
+            onClick={clear}
+          >
+            ×
+          </button>
+        ) : null}
+        {open && (matches.length > 0 || debouncedQuery.trim().length > 0) ? (
+          <ul className="booking-autocomplete__list" role="listbox" id={listId}>
+            {matches.length === 0 ? (
+              <li className="booking-autocomplete__empty" role="presentation">
+                Sin coincidencias.
+              </li>
+            ) : (
+              matches.map((option, index) => (
+                <li
+                  key={option.id}
+                  id={`${id}-option-${index}`}
+                  role="option"
+                  aria-selected={index === activeIndex}
+                >
+                  <button
+                    type="button"
+                    className={
+                      "booking-autocomplete__option" +
+                      (index === activeIndex ? " booking-autocomplete__option--active" : "")
+                    }
+                    tabIndex={-1}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlighted(index)}
+                    onClick={() => commit(option)}
+                  >
+                    <span className="booking-autocomplete__username">@{option.username}</span>
+                    {option.fullName ? (
+                      <span className="booking-autocomplete__name">{option.fullName}</span>
+                    ) : null}
+                    {option.isDemo ? (
+                      <span className="booking-autocomplete__demo">demo</span>
+                    ) : null}
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 export default function BookingCalendar({
@@ -599,39 +805,34 @@ export default function BookingCalendar({
                   {playerCount > 1 && (
                     <div className="booking-form__teammates">
                       <span className="booking-form__section-label">Invitá a tu equipo</span>
-                      {inviteeUsernames.map((username, index) => {
-                        const listId = `nac-players-${selectedBox.boxId}-${index}`;
-                        return (
-                          <label key={index}>
-                            Jugador {index + 2} · nick
-                            <input
-                              type="text"
-                              autoComplete="off"
-                              list={listId}
-                              value={username}
-                              required={viewer !== null}
-                              placeholder="Escribí el nick registrado"
-                              onChange={(event) =>
-                                setInviteeUsernames((current) =>
-                                  current.map((value, itemIndex) =>
-                                    itemIndex === index ? event.target.value : value
-                                  )
+                      {viewer === null ? (
+                        <p className="booking-form__login-hint">
+                          Iniciá sesión para buscar e invitar jugadores registrados a tu equipo.
+                        </p>
+                      ) : (
+                        inviteeUsernames.map((username, index) => (
+                          <TeammateAutocomplete
+                            key={index}
+                            id={`nac-player-${selectedBox.boxId}-${index}`}
+                            label={`Jugador ${index + 2} · nick`}
+                            value={username}
+                            options={inviteOptions}
+                            exclude={[
+                              viewer.username,
+                              ...inviteeUsernames.filter((_, itemIndex) => itemIndex !== index),
+                            ].filter(Boolean)}
+                            required
+                            placeholder="Escribí j, juan, jose…"
+                            onChange={(nextUsername) =>
+                              setInviteeUsernames((current) =>
+                                current.map((value, itemIndex) =>
+                                  itemIndex === index ? nextUsername : value
                                 )
-                              }
-                            />
-                            <datalist id={listId}>
-                              {inviteOptions
-                                .filter(
-                                  (profile) =>
-                                    profile.username.toLowerCase() !== (viewer?.username.toLowerCase() ?? "")
-                                )
-                                .map((profile) => (
-                                  <option key={profile.id} value={profile.username} />
-                                ))}
-                            </datalist>
-                          </label>
-                        );
-                      })}
+                              )
+                            }
+                          />
+                        ))
+                      )}
                     </div>
                   )}
 

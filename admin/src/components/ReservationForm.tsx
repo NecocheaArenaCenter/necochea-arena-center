@@ -7,7 +7,12 @@ import {
   fetchSettings,
 } from "../api";
 import { useApi } from "../useApi";
-import type { CreateReservationPayload, PricingTier, ReservationRow } from "../types";
+import type {
+  CreateReservationPayload,
+  PricingTier,
+  ReservationRow,
+  TeamPlayerInput,
+} from "../types";
 import { money } from "../format";
 import { Modal } from "./Modal";
 import { UserAutocomplete } from "./UserAutocomplete";
@@ -20,6 +25,17 @@ const FALLBACK_TIERS: PricingTier[] = Array.from({ length: 6 }, (_, index) => ({
   hourly_price_ars: 0,
   is_featured: 0,
 }));
+
+type TeamSlot = {
+  kind: "registered" | "guest";
+  username: string;
+  guestName: string;
+  guestPhone: string;
+};
+
+function createEmptySlot(): TeamSlot {
+  return { kind: "registered", username: "", guestName: "", guestPhone: "" };
+}
 
 export function ReservationForm({
   date,
@@ -40,7 +56,7 @@ export function ReservationForm({
 
   const [teamSize, setTeamSize] = useState(2);
   const [organizer, setOrganizer] = useState("");
-  const [players, setPlayers] = useState<string[]>([""]);
+  const [slots, setSlots] = useState<TeamSlot[]>([createEmptySlot()]);
   const [formDate, setFormDate] = useState(date);
   const [startTime, setStartTime] = useState("10:00");
   const [duration, setDuration] = useState(1);
@@ -57,11 +73,11 @@ export function ReservationForm({
   }, [date]);
 
   useEffect(() => {
-    setPlayers((previous) => {
+    setSlots((previous) => {
       const target = teamSize - 1;
       if (previous.length === target) return previous;
       const next = previous.slice(0, target);
-      while (next.length < target) next.push("");
+      while (next.length < target) next.push(createEmptySlot());
       return next;
     });
     setBoxIds((previous) => previous.slice(0, teamSize));
@@ -73,10 +89,21 @@ export function ReservationForm({
   );
   const totalEstimate = tier ? tier.hourly_price_ars * duration : null;
 
-  const organizerExclude = useMemo(() => players.filter(Boolean), [players]);
+  const organizerExclude = useMemo(
+    () =>
+      slots
+        .filter((slot) => slot.kind === "registered" && slot.username)
+        .map((slot) => slot.username),
+    [slots]
+  );
 
-  function playerExclude(index: number) {
-    return [organizer, ...players.filter((_, position) => position !== index)].filter(Boolean);
+  function registeredExclude(index: number) {
+    return [
+      organizer,
+      ...slots
+        .filter((slot, position) => position !== index && slot.kind === "registered")
+        .map((slot) => slot.username),
+    ].filter(Boolean);
   }
 
   function clearField(name: string) {
@@ -91,14 +118,20 @@ export function ReservationForm({
   function setOrganizerValue(username: string) {
     setOrganizer(username);
     clearField("organizer_username");
+    clearField("team_players");
     clearField("player_usernames");
   }
 
-  function setPlayerAt(index: number, username: string) {
-    setPlayers((previous) =>
-      previous.map((value, position) => (position === index ? username : value))
+  function setSlotAt(index: number, patch: Partial<TeamSlot>) {
+    setSlots((previous) =>
+      previous.map((slot, position) => (position === index ? { ...slot, ...patch } : slot))
     );
+    clearField("team_players");
     clearField("player_usernames");
+  }
+
+  function setSlotKind(index: number, kind: TeamSlot["kind"]) {
+    setSlotAt(index, { kind });
   }
 
   function toggleBox(boxId: string) {
@@ -126,23 +159,51 @@ export function ReservationForm({
       setFields({ organizer_username: "Elegí un organizador." });
       return;
     }
-    if (players.length !== teamSize - 1 || players.some((name) => !name)) {
+    if (slots.length !== teamSize - 1) {
       setError(`Completá los ${teamSize} jugadores del equipo (incluido el organizador).`);
-      setFields({ player_usernames: "Faltan jugadores en el equipo." });
+      setFields({ team_players: "Faltan jugadores en el equipo." });
       return;
     }
 
-    const allNames = [organizer, ...players];
-    const lowered = allNames.map((name) => name.toLowerCase());
+    const registeredNames: string[] = [];
+    const teamPlayers: TeamPlayerInput[] = [];
+    for (let index = 0; index < slots.length; index += 1) {
+      const slot = slots[index];
+      if (slot.kind === "guest") {
+        const name = slot.guestName.trim();
+        if (!name) {
+          setError(`Completá el nombre del invitado de la celda ${index + 2}.`);
+          setFields({ team_players: "Faltan nombres de invitados." });
+          return;
+        }
+        teamPlayers.push({
+          kind: "guest",
+          name,
+          ...(slot.guestPhone.trim() ? { phone: slot.guestPhone.trim() } : {}),
+        });
+        continue;
+      }
+      const username = slot.username.trim();
+      if (!username) {
+        setError(`Completá el jugador de la celda ${index + 2} o marcalo como invitado.`);
+        setFields({ team_players: "Faltan jugadores registrados." });
+        return;
+      }
+      registeredNames.push(username);
+      teamPlayers.push({ kind: "registered", username });
+    }
+
+    const allRegistered = [organizer, ...registeredNames];
+    const lowered = allRegistered.map((name) => name.toLowerCase());
     if (new Set(lowered).size !== lowered.length) {
-      setError("Hay jugadores repetidos en el equipo.");
-      setFields({ player_usernames: "Un jugador está repetido." });
+      setError("Hay jugadores registrados repetidos en el equipo.");
+      setFields({ team_players: "Un jugador registrado está repetido." });
       return;
     }
     const known = new Set(profiles.map((profile) => profile.username.toLowerCase()));
     if (lowered.some((name) => !known.has(name))) {
-      setError("Todos los jugadores deben ser perfiles existentes.");
-      setFields({ player_usernames: "Hay un jugador que no existe." });
+      setError("Todos los jugadores registrados deben ser perfiles existentes.");
+      setFields({ team_players: "Hay un jugador registrado que no existe." });
       return;
     }
     if (!autoBoxes && boxIds.length !== teamSize) {
@@ -155,7 +216,7 @@ export function ReservationForm({
       start_time: startTime,
       duration_hours: Number(duration),
       organizer_username: organizer,
-      player_usernames: allNames,
+      team_players: teamPlayers,
       team_size: teamSize,
       payment_approved: paymentApproved,
       ...(autoBoxes ? {} : { box_ids: boxIds }),
@@ -177,7 +238,6 @@ export function ReservationForm({
       setSubmitting(false);
     }
   }
-
   return (
     <Modal
       title="Nueva reserva local"
@@ -289,19 +349,75 @@ export function ReservationForm({
               error={fields.organizer_username}
               onChange={setOrganizerValue}
             />
-            {players.map((name, index) => (
-              <UserAutocomplete
-                key={index}
-                id={`team-player-${index}`}
-                label={`Celda ${index + 2} · Jugador ${index + 2}`}
-                value={name}
-                profiles={profiles}
-                exclude={playerExclude(index)}
-                placeholder="Buscar jugador..."
-                onChange={(username) => setPlayerAt(index, username)}
-              />
+            {slots.map((slot, index) => (
+              <div className="team-cell" key={index}>
+                <div className="team-cell__header">
+                  <span className="team-cell__label">
+                    Celda {index + 2} · Jugador {index + 2}
+                  </span>
+                  <div
+                    className="team-toggle"
+                    role="group"
+                    aria-label={`Tipo de jugador ${index + 2}`}
+                  >
+                    <button
+                      type="button"
+                      className={
+                        "team-toggle__btn" + (slot.kind === "registered" ? " is-active" : "")
+                      }
+                      aria-pressed={slot.kind === "registered"}
+                      onClick={() => setSlotKind(index, "registered")}
+                    >
+                      Registrado
+                    </button>
+                    <button
+                      type="button"
+                      className={"team-toggle__btn" + (slot.kind === "guest" ? " is-active" : "")}
+                      aria-pressed={slot.kind === "guest"}
+                      onClick={() => setSlotKind(index, "guest")}
+                    >
+                      Invitado
+                    </button>
+                  </div>
+                </div>
+                {slot.kind === "registered" ? (
+                  <UserAutocomplete
+                    id={`team-player-${index}`}
+                    label="Nick registrado"
+                    value={slot.username}
+                    profiles={profiles}
+                    exclude={registeredExclude(index)}
+                    placeholder="Buscar jugador..."
+                    onChange={(username) => setSlotAt(index, { username })}
+                  />
+                ) : (
+                  <div className="team-guest">
+                    <label className="form-field">
+                      <span className="form-field__label">Nombre del invitado</span>
+                      <input
+                        value={slot.guestName}
+                        maxLength={80}
+                        placeholder="Ej. Pedro (sin cuenta)"
+                        onChange={(event) => setSlotAt(index, { guestName: event.target.value })}
+                      />
+                    </label>
+                    <label className="form-field">
+                      <span className="form-field__label">Teléfono (opcional)</span>
+                      <input
+                        value={slot.guestPhone}
+                        maxLength={40}
+                        placeholder="Opcional"
+                        onChange={(event) => setSlotAt(index, { guestPhone: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
+          {fields.team_players ? (
+            <span className="field-error">{fields.team_players}</span>
+          ) : null}
           {fields.player_usernames ? (
             <span className="field-error">{fields.player_usernames}</span>
           ) : null}

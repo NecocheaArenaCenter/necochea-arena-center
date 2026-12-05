@@ -203,12 +203,19 @@ export interface HealthPayload {
   counts: { profiles: number; games: number; boxes: number; reservations: number };
   migrations: { name: string; applied_at: string }[];
 }
+export type TeamPlayerInput =
+  | { kind: "registered"; username: string }
+  | { kind: "guest"; name: string; phone?: string };
+
 export interface CreateReservationPayload {
   date: string;
   start_time: string;
   duration_hours: number;
   organizer_username: string;
-  player_usernames: string[];
+  /** Slots besides the organizer; each is a registered profile or a guest. */
+  team_players?: TeamPlayerInput[];
+  /** Legacy registered-only list (kept for backwards compatibility). */
+  player_usernames?: string[];
   team_size?: number;
   box_ids?: string[];
   payment_approved: boolean;

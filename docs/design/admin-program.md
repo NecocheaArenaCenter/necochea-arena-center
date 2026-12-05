@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.1
+version: 1.2
 doc_language: spanish
 ---
 
@@ -72,12 +72,15 @@ no duplica la lógica de disponibilidad ni la de precios.
 
 ## 2. Opciones de arquitectura
 
-Antes de fijar topología, API y correo hay que elegir **dónde vive el sistema**. Las tres opciones
-son técnicamente posibles; la discusión no es "se puede o no", sino **disponibilidad, costo
-operativo y riesgo**. El resto de este documento asume la **Opción B**; la Opción A cambia la
-topología y elimina la necesidad de un outbox remoto entre máquinas.
+> **Decisión (2026-12-05): Opción A elegida.** El sitio público corre en la PC del local, contra la
+> misma base SQLite que el admin, expuesto por Cloudflare Tunnel. La **Opción B** (Vercel + Turso)
+> queda como **fallback/rollback**; la **Opción C** (híbrida) queda **rechazada**. Razón: la PC está
+> pensada para estar encendida, el admin y el sitio comparten la misma base local y el modelo es
+> local-first. El costo aceptado es el punto único de falla y la operación (UPS, backups, monitoreo).
 
-### 2.1 Opción A — PC admin como servidor (todo local)
+### 2.1 Opción A — PC admin como servidor (todo local) — ELEGIDA
+
+**Estado:** elegida el **2026-12-05**. Es la arquitectura primaria de este documento.
 
 La PC del local corre el Next.js app + SQLite + el programa admin + el emisor de correo. El sitio
 público se publica con **Cloudflare Tunnel** (TLS) y las 12 PCs usan la LAN.
@@ -87,9 +90,10 @@ público se publica con **Cloudflare Tunnel** (TLS) y las 12 PCs usan la LAN.
 - UPS y apagado ordenado.
 - Backup nocturno (`sqlite3 .backup` o `VACUUM INTO`) + copia fuera del local.
 - Monitoreo/alertas: sitio caído, disco lleno, backup fallido.
-- Seguridad del túnel: Cloudflare Access/WAF, sin puertos abiertos, TLS obligatorio.
+- Seguridad del túnel: Cloudflare Access/WAF si hace falta, sin puertos abiertos, TLS obligatorio.
 - Correo saliente por **API de un proveedor transaccional** desde la PC. No conviene SMTP directo
   desde una IP residencial: PTR, blocklists y entregabilidad.
+- Admin atado a `127.0.0.1`; no se publica por el túnel.
 
 **Consecuencias:**
 
@@ -100,18 +104,36 @@ público se publica con **Cloudflare Tunnel** (TLS) y las 12 PCs usan la LAN.
 - SQLite local con `BEGIN IMMEDIATE` serializa escritores; alcanza para decenas de reservas/día.
 - El costo es operativo (UPS, backups, monitoreo), no de suscripciones.
 
+**Por qué se eligió:** la PC ya está pensada para estar encendida; el admin y el sitio comparten la
+misma base y no hay que sincronizar dos almacenes; el sitio no depende de Vercel/Turso para operar;
+y el negocio acepta que la disponibilidad quede atada a la PC y a su internet.
+
 ```mermaid
 flowchart LR
-  PCS["12 PCs de juego"] -->|LAN| PC["PC admin<br/>Next.js + SQLite<br/>programa admin + correo"]
-  PEOPLE["Usuarios"] -->|HTTPS / Cloudflare Tunnel| PC
-  PC -->|API del proveedor| MAIL["Proveedor de correo"]
+  subgraph LAN["LAN del local"]
+    direction TB
+    PC["PC del local<br/>Next.js + SQLite<br/>admin 127.0.0.1"]
+    PCS["12 PCs de juego"]
+  end
+
+  CF["Cloudflare edge<br/>Tunnel + Universal SSL"]
+  PEOPLE["Usuarios<br/>navegador"]
+  MAIL["Proveedor de correo<br/>Resend o Brevo"]
+
+  PEOPLE -->|HTTPS| CF
+  PC <-->|túnel| CF
+  PC -->|API del proveedor| MAIL
   MAIL -->|correo| PEOPLE
+  PCS -.->|LAN, sin admin| PC
 ```
 
 `cloudflared` abre la conexión **desde la PC hacia el edge**: no se expone un puerto entrante en la
-LAN. Sigue siendo un sitio público, con la PC como origen.
+LAN. El sitio sigue siendo público, con la PC como origen.
 
-### 2.2 Opción B — Gestionado (actual)
+### 2.2 Opción B — Gestionado (fallback/rollback)
+
+**Estado:** **fallback/rollback**. No es la arquitectura primaria. Se conserva para volver
+temporalmente si la PC falla o durante el cutover.
 
 Web en Vercel, base en Turso, API en la web, programa admin en la PC que **sale** a buscar eventos,
 correo crítico desde la nube y no crítico desde la PC.
@@ -131,11 +153,17 @@ correo crítico desde la nube y no crítico desde la PC.
 - Dependencia de proveedores y de la red del local para operar.
 - Costo de suscripción + transferencia; el free de Turso tiene límites.
 
-### 2.3 Opción C — Híbrido (no recomendado)
+**Límite del fallback:** tras el cutover, Turso queda congelado/read-only. Volver a B pierde los
+datos posteriores al cutover o exige restaurar un backup de la PC en Turso. B sirve para un rollback
+corto, no para operar en paralelo.
+
+### 2.3 Opción C — Híbrido (rechazada)
+
+**Estado:** rechazada el **2026-12-05**.
 
 Web en la nube + base/emisor en la PC. La app de Vercel necesita llegar a la base local por túnel.
 
-**Por qué no:**
+**Por qué se rechazó:**
 
 - La disponibilidad se parte: Vercel está arriba pero la base no; el sitio falla igual.
 - Túnel + IP dinámica + latencia + nueva superficie de ataque.
@@ -155,6 +183,7 @@ flowchart LR
 
 | Criterio | A — Todo local | B — Gestionado | C — Híbrido |
 |---|---|---|---|
+| Estado | **Elegida** | Fallback/rollback | Rechazada |
 | Costo | Hardware/UPS/backup + luz | Suscripciones Vercel/Turso/correo | Suma de ambos |
 | Uptime del sitio | Atado a la PC | Alto (gestionado) | Peor: web + túnel + PC |
 | Carga operativa | Alta: backups, UPS, monitoreo, Windows | Media: deploy, DB, backups, tokens | Alta + complejidad de túnel |
@@ -163,70 +192,100 @@ flowchart LR
 | Complejidad mental | Baja | Media | Alta |
 | Dependencia de proveedor | Baja | Media/alta | Media/alta |
 
-### 2.5 Criterios de decisión
+### 2.5 Decisión y criterios
 
-- **Elegir A** si el negocio acepta que el sitio se caiga cuando la PC está apagada y prefiere no
-  depender de la nube; el presupuesto se va a UPS, backups y monitoreo.
-- **Elegir B** si el sitio debe seguir recibiendo reservas aunque la PC esté apagada y el equipo puede
-  operar una base gestionada y sus backups.
-- **C** solo si hay una restricción externa que obligue a base local con web en la nube; aun así,
-  conviene reevaluar A o B. No se recomienda.
-- **La elección debe tomarse antes de implementar F2**, porque cambia dónde viven la API, el outbox y
-  el emisor de correo. Si se elige A, el outbox deja de ser un canal entre máquinas (puede quedar
-  como cola local de reintentos) y el correo crítico sale del mismo proceso, siempre por proveedor.
+- **Decisión:** Opción A.
+- **Fecha:** 2026-12-05.
+- **Alternativas:** B queda como fallback/rollback; C queda rechazada.
+- **Criterios que pesaron:** PC pensada para estar siempre encendida; una sola base para admin y
+  sitio; local-first y sin sincronización; se acepta que la disponibilidad dependa de la PC y de su
+  internet; la operación (UPS, backups, monitoreo) es asumible.
+- **Reversión:** si la PC no puede sostener energía/internet/uptime o la operación se vuelve
+  inmanejable, se reabre B. C sigue rechazada porque no resuelve disponibilidad y agrega túnel +
+  secretos repartidos.
+- **Implementación:** el runbook está en [ops/pc-hosting.md](../ops/pc-hosting.md).
 
-## 3. Topología de la Opción B
+## 3. Topología de la Opción A (elegida)
 
-El resto del documento describe la Opción B. Si se elige la A, el diagrama cambia (no hay Vercel ni
-Turso; ver §2.1) y el outbox deja de ser un canal entre máquinas.
+La Opción A es la topología primaria. La Opción B queda como referencia de fallback en §3.4.
 
 ```mermaid
 flowchart LR
   subgraph LAN["LAN del local"]
     direction TB
-    ADMIN["PC de administración<br/>programa admin v1"]
+    PC["PC del local<br/>Next.js en 127.0.0.1:3000"]
+    DB[("SQLite<br/>data/nac.db")]
+    ADMIN["Admin local<br/>127.0.0.1"]
     PCS["12 PCs de juego"]
   end
 
+  CF["Cloudflare edge<br/>Tunnel + Universal SSL"]
+  PEOPLE["Usuarios<br/>navegador"]
+  MAIL["Proveedor de correo<br/>Resend o Brevo"]
+
+  PEOPLE -->|HTTPS| CF
+  PC <-->|túnel| CF
+  PC <--> DB
+  ADMIN -->|loopback| PC
+  PC -->|API del proveedor| MAIL
+  MAIL -->|correo| PEOPLE
+  PCS -.->|LAN, sin admin| PC
+```
+
+### 3.1 Componentes (A)
+
+| Componente | Dónde vive | Rol | Acceso |
+|---|---|---|---|
+| App web | PC del local | Sitio, Server Actions, API `/api/v1`, correo crítico | `127.0.0.1:3000` + Cloudflare Tunnel |
+| Base | PC del local | Dominio, tokens, outbox (`data/nac.db`, WAL) | App y admin local |
+| Admin | PC del local | Operación y outbox | `127.0.0.1` only; nunca por el túnel |
+| Cloudflare | Edge | DNS, TLS, túnel, WAF/rate limit | Público |
+| 12 PCs | LAN | Jugar | Sin admin, sin base, sin tokens |
+| Proveedor de correo | Nube | Entrega de correos | API key por emisor |
+
+### 3.2 Dirección de las conexiones (A)
+
+- `cloudflared` **sale** de la PC hacia Cloudflare; no hay puertos entrantes en la LAN.
+- Next escucha en `127.0.0.1:3000`; solo `cloudflared` lo alcanza. Si la LAN necesita el sitio, se
+  decide aparte (IP local + firewall), no abriendo el admin.
+- El admin escucha en `127.0.0.1:<puerto>`; no se rutea por el túnel.
+- Las 12 PCs no reciben `LIBSQL_AUTH_TOKEN`, ni el token del admin, ni la API key del correo.
+- Si la PC se apaga, el sitio se cae. Es el costo aceptado de A; no hay failover automático.
+
+### 3.3 Forma del programa (A)
+
+El programa puede ser desktop (Tauri/Electron), una app web local (`localhost`) o un CLI. En A corre
+en la misma PC que el sitio; la API puede ser loopback. La decisión de stack queda abierta (D10),
+pero no cambia el contrato.
+
+### 3.4 Opción B como fallback
+
+Solo para rollback de corto plazo. La web vive en Vercel, la base en Turso y el admin, en la PC, sale a
+buscar eventos; el correo crítico sale de la nube.
+
+```mermaid
+flowchart LR
+  subgraph LAN["LAN del local"]
+    ADMIN["PC admin<br/>programa admin"]
+    PCS["12 PCs de juego"]
+  end
   WEB["App web Next.js<br/>Vercel"]
-  DB[("Turso / libSQL<br/>base compartida")]
-  MAIL["Proveedor transaccional<br/>Resend o Brevo"]
-  PEOPLE["Usuarios<br/>navegador y correo"]
+  DB[("Turso / libSQL")]
+  MAIL["Proveedor de correo"]
+  PEOPLE["Usuarios"]
 
   PEOPLE -->|HTTPS| WEB
   WEB <-->|HTTPS / libSQL| DB
   WEB -->|API del proveedor| MAIL
-  MAIL -->|correo crítico| PEOPLE
-
+  MAIL -->|correo| PEOPLE
   ADMIN -->|HTTPS saliente /api/v1| WEB
-  ADMIN -->|API del proveedor<br/>correo no crítico| MAIL
+  ADMIN -->|API del proveedor| MAIL
   PCS -.->|sin acceso a API ni base| ADMIN
 ```
 
-### 3.1 Componentes
-
-| Componente | Dónde vive | Rol | Acceso |
-|---|---|---|---|
-| App web | Vercel | Sitio, Server Actions, API `/api/v1`, correo crítico | HTTPS público |
-| Base | Turso/libSQL | Dominio, tokens, outbox | Solo app web y tooling de migraciones |
-| API de administración | App web | Superficie máquina-a-máquina | Bearer token + scopes |
-| Programa admin | PC del local | Operación, outbox, correo no crítico | HTTPS saliente |
-| 12 PCs | LAN | Jugar | Sin API, sin base, sin tokens |
-| Proveedor de correo | Nube | Entrega de correos | API key por emisor |
-
-### 3.2 Dirección de las conexiones
-
-- La PC de administración **sale** hacia `https://<dominio>/api/v1` y hacia el proveedor de correo.
-  Nunca acepta conexiones entrantes.
-- No hace falta VPN, DNS interno ni IP fija. Si la PC se apaga, el sitio sigue funcionando; solo se
-  pausan las notificaciones no críticas y la operación presencial.
-- Las 12 PCs no reciben `LIBSQL_AUTH_TOKEN`, ni el token del admin, ni la API key del correo.
-- La base no se expone a la LAN. El único camino a los datos es la API con scopes.
-
-### 3.3 Forma del programa
-
-El programa puede ser desktop (Tauri/Electron), una app web local (`localhost`) o un CLI. La API es
-la misma en los tres casos. La decisión de stack queda abierta (D10), pero no cambia el contrato.
+Si se vuelve a B, Turso debe restaurarse desde el último backup de la PC o aceptar la pérdida de
+datos posteriores al cutover. El runbook de cutover y rollback está en
+[ops/pc-hosting.md](../ops/pc-hosting.md).
 
 ## 4. Modelo de eventos (outbox)
 
@@ -589,16 +648,16 @@ El argumento real para enviar el correo crítico desde la web es otro:
 1. **Identidad del remitente y entregabilidad.** Un proveedor transaccional con dominio autenticado
    (SPF/DKIM/DMARC) entrega distinto que Gmail o una cuenta personal: límites, reputación, "enviado
    vía", spam y falta de control. Ese es el problema real, no el TTL.
-2. **Disponibilidad.** En la Opción B la PC puede estar apagada; el alta no debería quedar esperando
-   a que alguien la prenda. En la Opción A no hay nada que esperar: si la PC está apagada, el sitio
-   está caído y no hay altas.
+2. **Disponibilidad.** En la Opción A (primaria) la PC es el servidor: si está apagada, el sitio está
+   caído y no hay altas. En la Opción B (fallback) el sitio sigue arriba si la PC está apagada, pero
+   el admin no opera.
 3. **Experiencia.** El usuario que se registra de noche quiere entrar a reservar, no esperar hasta la
    mañana. Si el negocio acepta la espera (público técnico, "el que quiere puede", puede recrear la
    cuenta o ir al local), el envío diferido es válido; no se descarta por el TTL.
 
-Si se acepta la demora, un envío diferido sigue siendo **técnicamente válido dentro del TTL**. Lo que
-no se acepta como diseño es que, en la Opción B, la verificación dependa de que la PC esté encendida.
-En la Opción A el problema desaparece porque el emisor y el sitio son el mismo proceso.
+Si se acepta la demora, un envío diferido sigue siendo **técnicamente válido dentro del TTL**. En la
+Opción A (primaria) el emisor y el sitio son el mismo proceso; si la PC está apagada, no hay altas.
+En la Opción B (fallback), la verificación no debe depender de que la PC esté encendida.
 
 ### 6.2 Split: crítico vs. no crítico
 
@@ -626,7 +685,7 @@ El **lado admin** (el programa y su API local) es dueño de las plantillas no cr
 - Aviso de mantenimiento a reservas afectadas.
 - Aviso de login (futuro; ver D1).
 
-En la Opción A el programa admin y el sitio comparten proceso: el "no crítico" puede usar el mismo
+En la Opción A el programa admin y el sitio conviven en la misma PC y base: el "no crítico" puede usar un
 outbox local o un envío directo con reintentos. En la Opción B el outbox es el canal entre la web y
 la PC.
 
@@ -1242,7 +1301,7 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 - `outbox_events` (migración nueva de F2) para las notificaciones no críticas.
 - Proveedor de correo y dominio (o Brevo sin dominio) para el correo crítico.
 - C4 y C1 resueltos antes de habilitar registro real en producción.
-- La elección A/B/C (§2.5) antes de implementar F2.
+- La arquitectura ya está decidida: A (§2.5); B queda como fallback. El runbook es `docs/ops/pc-hosting.md`.
 
 ### 11.2 Decisiones abiertas
 
@@ -1266,6 +1325,7 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 | Documento | Sección | Qué aporta |
 |---|---|---|
 | [plan-phases.md](../plan-phases.md) | F2 | Alcance de la API, tokens, cliente admin y criterios de salida. |
+| [ops/pc-hosting.md](../ops/pc-hosting.md) | - | Runbook de self-hosting (Opción A): túnel, dominio, backups y cutover. |
 | [reservations-backend.md](reservations-backend.md) | §5 | Modelo de tokens, scopes, endpoints y errores. |
 | [reservations-backend.md](reservations-backend.md) | §6 | Pagos, confirmación de transferencia y plantillas copiar/pegar. |
 | [reservations-backend.md](reservations-backend.md) | §7 | Cierre diario y conciliación. |
@@ -1275,7 +1335,7 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 
 ### 12.1 Qué debe decidirse antes de implementar
 
-1. **Opción de arquitectura A/B/C** (§2.5). Cambia dónde viven API, outbox y emisor.
+1. **Arquitectura:** A ya elegida (§2.5); B fallback, C rechazada. El runbook es `docs/ops/pc-hosting.md`.
 2. **Proveedor y dominio de correo** (D2), con SPF/DKIM/DMARC si hay dominio.
 3. **Login del operador humano** (D5), separado del token de API.
 4. **C4** (unicidad global de username) y **C1** (seed demo fuera de producción).
@@ -1285,7 +1345,7 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 ### 12.2 Qué no cambia
 
 - No se modifica `app/`, `lib/`, `db/`, `scripts/` ni migraciones en este entregable.
-- No se modifica `reservations-backend.md` ni `plan-phases.md`; se los referencia.
+- No se modifica `reservations-backend.md`; `plan-phases.md` se referencia y registra la decisión de despliegue en v1.3.
 - El sitio público no cambia: este documento es de diseño.
 - La lógica de disponibilidad sigue siendo una sola, en F1.
 
@@ -1293,9 +1353,10 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 
 - No se verificó el plan de Turso contratado ni si incluye backups automáticos.
 - No se verificaron los límites free de Resend/Brevo ni su soporte de idempotency keys.
-- No se definió el sistema operativo de la PC admin ni si hay dominio/GP.
+- Se asume Windows para la PC (servicios/NSSM); no se verificó edición ni licencia.
 - No se definió el stack del programa admin ni cómo se autentica el operador.
 - No se midió la calidad de la red del local ni la frecuencia de cortes.
 - No se validó la entregabilidad real del dominio; SPF/DKIM/DMARC quedan como requisito.
 - No se definió la política de moderación/retención para chat, avatar o presencia.
 - La Opción A asume que Cloudflare Tunnel y SQLite local alcanzan para el tráfico real; no se midió.
+- El dominio aún no está comprado y el UPS/hardware no están definidos; ver runbook OPS-1/OPS-2.

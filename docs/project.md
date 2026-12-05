@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
@@ -98,6 +98,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - [docs/context/mock-data-slice.md](context/mock-data-slice.md) — estructura y alcance de los datos simulados.
 - [docs/design/database-schema.md](design/database-schema.md) — referencia del esquema, ERD y revisión de diseño de la base.
 - [docs/design/admin-program.md](design/admin-program.md) — diseño del programa de administración (F2), outbox, API y correo.
+- [docs/ops/pc-hosting.md](ops/pc-hosting.md) — runbook de self-hosting en la PC (Opción A).
 
 ## Common Lookups
 

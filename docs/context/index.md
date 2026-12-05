@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-04
+last_updated: 2026-12-05
 status: active
 description: Hub de navegación de la documentación técnica por áreas del proyecto NAC.
 tags: [context, index, navigation]
-version: 1.2
+version: 1.3
 ---
 
 # Context Index — Necochea Arena Center
@@ -20,6 +20,7 @@ flujo general y trabajo todavía pendiente; no pretende documentar cada archivo.
 | [design/reservations-backend.md](../design/reservations-backend.md) | Diseño del backend de reservas, API, pagos y cierre diario. |
 | [database-schema.md](../design/database-schema.md) | Referencia del esquema, ERD por dominio y revisión de diseño de la base. |
 | [design/admin-program.md](../design/admin-program.md) | Programa de administración (F2): opciones de arquitectura, outbox, API y correo. |
+| [ops/pc-hosting.md](../ops/pc-hosting.md) | Runbook de self-hosting en la PC: túnel, dominio, backups y cutover. |
 
 El punto de entrada técnico completo es [docs/project.md](../project.md). Las instrucciones para
 configurar SQLite local o Turso/libSQL están en [README.md](../../README.md).

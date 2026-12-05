@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-03
+last_updated: 2026-12-05
 status: active
 description: Plan por fases para persistir reservas, separar el programa de administración y montar la caché LAN de juegos.
 tags: [plan, reservas, admin, cache, fases]
-version: 1.2
+version: 1.3
 ---
 
 # Plan por fases — Reservas, administración y caché de juegos
@@ -62,6 +62,14 @@ de juegos vive fuera de la base web.
 - Decisiones resueltas 1–6 y abiertas h–n.
 - Verificación de transferencia **best-effort** (cualquier fuente o ninguna); UX de confirmación y detección automática de ingresos quedan a cargo del admin y diferidas.
 
+## Cambios v1.3
+
+- **Despliegue elegido (2026-12-05):** Opción A. El sitio público corre en la PC del local contra la
+  misma base SQLite que el admin, expuesto por Cloudflare Tunnel. Vercel + Turso queda como
+  **fallback/rollback**; la Opción C (híbrida) se rechaza.
+- Runbook operativo: [ops/pc-hosting.md](ops/pc-hosting.md).
+- F1 y F2 no cambian; F5 incorpora el despliegue, los backups y el cutover de la Opción A.
+
 ## Resumen de fases
 
 | Fase | Objetivo | Depende de | Agentes/Áreas |
@@ -71,7 +79,7 @@ de juegos vive fuera de la base web.
 | F2 | Construir el programa de administración separado contra una API con tokens y scopes. | F1 | implementer, tester, API |
 | F3 | Registrar extras en mostrador y conciliar la caja diaria con MercadoPago y transferencias. | F1, F2 | implementer, tester, operaciones |
 | F4 | Montar la caché compartida de actualizaciones de juegos para las 12 PCs en la LAN. | F0 | infraestructura, operaciones |
-| F5 | Endurecer la operación: auditoría, backups, monitoreo y migraciones seguras. | F1, F2, F3 | reviewer, infraestructura, operaciones |
+| F5 | Endurecer y operar la PC del local: auditoría, backups, monitoreo, túnel y migraciones seguras. | F1, F2, F3 | reviewer, infraestructura, operaciones |
 
 F1–F3 son secuenciales. F4 depende solo de F0 y puede ejecutarse en paralelo con F1–F3. F5 cierra
 sobre lo que ya está en producción.
@@ -276,14 +284,19 @@ y no desde internet, sin guardar binarios en la base web.
 
 ## F5 — Endurecimiento y operación
 
-**Objetivo:** que el sistema se pueda operar y recuperar sin heroísmos: historial de estados,
-backups probados, monitoreo y migraciones seguras.
+**Objetivo:** que el sistema se pueda operar y recuperar sin heroísmos en la PC del local (Opción A):
+historial de estados, backups probados, monitoreo, túnel y migraciones seguras.
 
 **Entregables**
 
 - Auditoría de cambios de estado: quién, cuándo, de qué estado a cuál (tabla
   `reservation_status_events`, migración `0007_*.sql`).
 - Backups de la base con restauración probada en un entorno limpio.
+- Despliegue en la PC del local (Opción A): Next.js + SQLite + Cloudflare Tunnel; Vercel/Turso queda
+  como fallback/rollback.
+- Runbook `docs/ops/pc-hosting.md` probado: arranque automático, túnel, backup/restore, monitoreo y
+  cutover.
+- Cutover desde Vercel/Turso con rollback documentado; Turso se conserva read-only/snapshot.
 - Monitoreo mínimo: fallas del claim, errores 5xx de los endpoints, caída del cierre diario.
 - Procedimiento de migración segura: numeración nueva, aplicación por `npm run db:setup` y rollback
   documentado por migración.
@@ -293,11 +306,14 @@ backups probados, monitoreo y migraciones seguras.
 **Criterios de salida**
 
 - Un backup se restaura en limpio y el sitio opera contra esa copia.
+- El sitio responde por el dominio con TLS desde la PC; el admin no está expuesto.
+- Un reinicio de Windows levanta app y túnel solos; el sitio vuelve a responder.
 - Toda transición de estado deja un registro auditable.
 - Existe una alerta configurada para cada señal del monitoreo.
 - Cada migración nueva tiene su nota de rollback.
 
-**Dependencias:** F1, F2 y F3 en producción. F4 es independiente.
+**Dependencias:** F1, F2 y F3 en producción; Opción A (PC + Cloudflare Tunnel) y dominio.
+F4 es independiente.
 
 ---
 
@@ -327,6 +343,8 @@ sección refieren a sus encabezados numerados y coinciden con la tabla de trazab
 | F3 | §6–§7 (pagos MP/transferencia, extras, cierre y conciliación) | `0006_daily_close.sql` (usa `0005`). |
 | F4 | §9 (caché LAN); fuera de la base web. | Ninguno sobre la base del sitio. |
 | F5 | §3 (`no_show`) y §8 (auditoría/operación) | `0007_*.sql`–`0010_*.sql`: auditoría de estados; `reservation_boxes.player_profile_id` opcional; rebuild de `reservations` solo si `no_show` se aprueba; `pc_boxes.is_active` opcional. |
+
+F5 se opera con el runbook [ops/pc-hosting.md](ops/pc-hosting.md) (Opción A, PC + Cloudflare Tunnel); no agrega esquema.
 
 Reglas de esquema que no cambian: las migraciones se aplican por orden de nombre de archivo,
 registradas en `schema_migrations`, cada archivo partido por `;` y ejecutado con

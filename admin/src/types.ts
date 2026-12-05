@@ -183,6 +183,8 @@ export interface ClosureDay {
   cancelled: number;
   pending: number;
   revenue: number;
+  expenses: number;
+  net: number;
 }
 
 export interface ClosuresPayload {
@@ -190,10 +192,47 @@ export interface ClosuresPayload {
   to: string;
   month: string | null;
   revenue: number;
+  expenses: number;
+  net: number;
   reservations: number;
   cancelled: number;
   pending: number;
   byDay: ClosureDay[];
+}
+
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  position: number;
+  is_active: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExpenseCategoryInput {
+  name?: string;
+  position?: number;
+  is_active?: number;
+}
+
+export interface Expense {
+  id: string;
+  date: string;
+  category_id: string;
+  category_name: string;
+  description: string;
+  amount_ars: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExpenseInput {
+  date?: string;
+  category_id?: string;
+  description?: string;
+  amount_ars?: number;
+  created_by?: string;
 }
 
 export interface HealthPayload {

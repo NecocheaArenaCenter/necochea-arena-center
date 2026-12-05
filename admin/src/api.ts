@@ -4,6 +4,10 @@ import type {
   ContactInput,
   ContentPayload,
   CreateReservationPayload,
+  Expense,
+  ExpenseCategory,
+  ExpenseCategoryInput,
+  ExpenseInput,
   Game,
   GameInput,
   GamesPayload,
@@ -115,3 +119,21 @@ export const reorderContacts = (order: string[]) =>
 
 export const updateSettings = (payload: SettingsInput) =>
   post<SiteSettings>("/api/settings", payload);
+
+export const fetchExpenseCategories = () =>
+  get<ExpenseCategory[]>("/api/expense-categories");
+export const createExpenseCategory = (payload: ExpenseCategoryInput) =>
+  post<ExpenseCategory>("/api/expense-categories", payload);
+export const updateExpenseCategory = (id: string, payload: Partial<ExpenseCategoryInput>) =>
+  post<ExpenseCategory>(`/api/expense-categories/${encodeURIComponent(id)}`, payload);
+export const reorderExpenseCategories = (order: string[]) =>
+  post<ExpenseCategory[]>("/api/expense-categories/reorder", { order });
+
+export const fetchExpenses = (from: string, to: string) =>
+  get<Expense[]>(`/api/expenses?from=${from}&to=${to}`);
+export const createExpense = (payload: ExpenseInput) =>
+  post<Expense>("/api/expenses", payload);
+export const updateExpense = (id: string, payload: Partial<ExpenseInput>) =>
+  post<Expense>(`/api/expenses/${encodeURIComponent(id)}`, payload);
+export const deleteExpense = (id: string) =>
+  post<{ id: string; deleted: boolean }>(`/api/expenses/${encodeURIComponent(id)}/delete`, {});

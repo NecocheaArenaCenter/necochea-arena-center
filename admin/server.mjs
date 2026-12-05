@@ -338,38 +338,93 @@ function games() {
   };
 }
 
+// Closures merge two independent daily aggregates: collected revenue from
+// reservations (approved and not cancelled) and expenses. Revenue is recognized by
+// the reservation start date. Days that only carry expenses still show up.
 function closureRows(from, to) {
-  return all(
+  const revenueRows = all(
     `SELECT date,
-            SUM(CASE WHEN status <> 'cancelled' THEN 1 ELSE 0 END) AS reservations,
-            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
-            SUM(CASE WHEN status = 'pending_payment' THEN 1 ELSE 0 END) AS pending,
-            COALESCE(SUM(CASE WHEN status <> 'cancelled' THEN total_price_ars ELSE 0 END), 0) AS revenue
+            SUM(CASE WHEN payment_status = 'approved' AND status <> 'cancelled' THEN total_price_ars ELSE 0 END) AS revenue,
+            SUM(CASE WHEN payment_status = 'approved' AND status <> 'cancelled' THEN 1 ELSE 0 END) AS approved_count,
+            SUM(CASE WHEN status <> 'cancelled' AND payment_status <> 'approved' THEN 1 ELSE 0 END) AS pending_count,
+            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_count
        FROM reservations
       WHERE date >= ? AND date <= ?
-      GROUP BY date
-      ORDER BY date`,
+      GROUP BY date`,
     from,
     to
-  ).map((row) => ({
-    date: row.date,
-    reservations: Number(row.reservations),
-    cancelled: Number(row.cancelled),
-    pending: Number(row.pending),
-    revenue: Number(row.revenue),
-  }));
+  );
+  const expenseRows = all(
+    `SELECT date, COALESCE(SUM(amount_ars), 0) AS expenses
+       FROM expenses
+      WHERE date >= ? AND date <= ?
+      GROUP BY date`,
+    from,
+    to
+  );
+
+  const byDate = new Map();
+  for (const row of revenueRows) {
+    byDate.set(row.date, {
+      date: row.date,
+      revenue: Number(row.revenue),
+      expenses: 0,
+      reservations: Number(row.approved_count),
+      pending: Number(row.pending_count),
+      cancelled: Number(row.cancelled_count),
+    });
+  }
+  for (const row of expenseRows) {
+    const current = byDate.get(row.date);
+    if (current) {
+      current.expenses = Number(row.expenses);
+      continue;
+    }
+    byDate.set(row.date, {
+      date: row.date,
+      revenue: 0,
+      expenses: Number(row.expenses),
+      reservations: 0,
+      pending: 0,
+      cancelled: 0,
+    });
+  }
+
+  return Array.from(byDate.values())
+    .sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0))
+    .map((day) => ({
+      date: day.date,
+      revenue: day.revenue,
+      expenses: day.expenses,
+      net: day.revenue - day.expenses,
+      reservations: day.reservations,
+      pending: day.pending,
+      cancelled: day.cancelled,
+    }));
 }
 
 function closures({ from, to, month = null }) {
   const byDay = closureRows(from, to);
+  const totals = byDay.reduce(
+    (sum, day) => ({
+      revenue: sum.revenue + day.revenue,
+      expenses: sum.expenses + day.expenses,
+      reservations: sum.reservations + day.reservations,
+      pending: sum.pending + day.pending,
+      cancelled: sum.cancelled + day.cancelled,
+    }),
+    { revenue: 0, expenses: 0, reservations: 0, pending: 0, cancelled: 0 }
+  );
   return {
     from,
     to,
     month,
-    revenue: byDay.reduce((sum, day) => sum + day.revenue, 0),
-    reservations: byDay.reduce((sum, day) => sum + day.reservations, 0),
-    cancelled: byDay.reduce((sum, day) => sum + day.cancelled, 0),
-    pending: byDay.reduce((sum, day) => sum + day.pending, 0),
+    revenue: totals.revenue,
+    expenses: totals.expenses,
+    net: totals.revenue - totals.expenses,
+    reservations: totals.reservations,
+    pending: totals.pending,
+    cancelled: totals.cancelled,
     byDay,
   };
 }
@@ -1119,6 +1174,272 @@ function reorderContacts(body) {
   return allContacts();
 }
 
+// F8 expenses: editable categories plus dated expense rows. Category names are
+// unique (case-sensitive, matching the table UNIQUE constraint) and expenses only
+// accept active categories so retired buckets stay visible in history.
+const EXPENSE_COLUMNS = `
+  e.id, e.date, e.category_id, c.name AS category_name, e.description, e.amount_ars,
+  e.created_by, e.created_at, e.updated_at
+`;
+
+function listExpenseCategories() {
+  return all(
+    `SELECT id, name, position, is_active, created_at, updated_at
+       FROM expense_categories
+      ORDER BY position, name`
+  );
+}
+
+function expenseCategoryById(id) {
+  return one(
+    `SELECT id, name, position, is_active, created_at, updated_at
+       FROM expense_categories WHERE id = ?`,
+    id
+  );
+}
+
+function validateExpenseCategoryBody(body, { partial, excludeId = null }) {
+  plainBody(body);
+  const fields = {};
+  let name;
+  if (!partial || body.name !== undefined) {
+    name = textField(body, "name", "El nombre", fields, { required: true, max: 80 });
+  }
+  const position = positivePosition(body.position, "position", fields);
+  const isActive = booleanInt(body.is_active, "is_active", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  if (name !== undefined) {
+    const duplicate = one(
+      `SELECT id FROM expense_categories WHERE name = ? AND id <> ?`,
+      name,
+      excludeId ?? ""
+    );
+    if (duplicate) {
+      fail(422, "Ya existe una categoría con ese nombre.", {
+        name: "Ya existe una categoría con ese nombre.",
+      });
+    }
+  }
+  return { name, position, isActive };
+}
+
+function createExpenseCategoryRecord(body) {
+  const input = validateExpenseCategoryBody(body, { partial: false });
+  const id = randomUUID();
+  const timestamp = nowIso();
+  try {
+    withWriteTransaction(() => {
+      const position =
+        input.position ??
+        Number(one(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM expense_categories`).next);
+      run(
+        `INSERT INTO expense_categories (id, name, position, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        id,
+        input.name,
+        position,
+        input.isActive ?? 1,
+        timestamp,
+        timestamp
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return expenseCategoryById(id);
+}
+
+function updateExpenseCategoryRecord(id, body) {
+  const current = expenseCategoryById(id);
+  if (!current) fail(404, `No existe la categoría ${id}.`);
+  const input = validateExpenseCategoryBody(body, { partial: true, excludeId: id });
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE expense_categories SET name = ?, position = ?, is_active = ?, updated_at = ?
+          WHERE id = ?`,
+        input.name ?? current.name,
+        input.position ?? current.position,
+        input.isActive ?? current.is_active,
+        nowIso(),
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return expenseCategoryById(id);
+}
+
+function reorderExpenseCategories(body) {
+  plainBody(body);
+  if (!Array.isArray(body.order) || body.order.length === 0) {
+    fail(400, "Enviá el orden de las categorías.", { order: "Falta la lista de categorías." });
+  }
+  const ids = body.order;
+  for (const id of ids) {
+    if (typeof id !== "string" || id.length === 0) {
+      fail(400, "El orden contiene un identificador inválido.", {
+        order: "Identificador inválido.",
+      });
+    }
+  }
+  try {
+    withWriteTransaction(() => {
+      ids.forEach((id, index) => {
+        if (!expenseCategoryById(id)) fail(404, `No existe la categoría ${id}.`);
+        run(
+          `UPDATE expense_categories SET position = ?, updated_at = ? WHERE id = ?`,
+          index,
+          nowIso(),
+          id
+        );
+      });
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return listExpenseCategories();
+}
+
+function listExpenseRows(from, to) {
+  return all(
+    `SELECT ${EXPENSE_COLUMNS}
+       FROM expenses e
+       JOIN expense_categories c ON c.id = e.category_id
+      WHERE e.date >= ? AND e.date <= ?
+      ORDER BY e.date, e.created_at`,
+    from,
+    to
+  );
+}
+
+const listExpenses = listExpenseRows;
+
+function expenseById(id) {
+  return one(
+    `SELECT ${EXPENSE_COLUMNS}
+       FROM expenses e
+       JOIN expense_categories c ON c.id = e.category_id
+      WHERE e.id = ?`,
+    id
+  );
+}
+
+function validateExpenseBody(body, { partial }) {
+  plainBody(body);
+  const fields = {};
+  let date;
+  if (!partial || body.date !== undefined) {
+    if (typeof body.date !== "string" || !isCalendarDate(body.date)) {
+      fields.date = "Fecha inválida; se espera YYYY-MM-DD.";
+    } else {
+      date = body.date;
+    }
+  }
+  let categoryId;
+  if (!partial || body.category_id !== undefined) {
+    if (
+      typeof body.category_id !== "string" ||
+      body.category_id.length === 0 ||
+      !one(`SELECT id FROM expense_categories WHERE id = ? AND is_active = 1`, body.category_id)
+    ) {
+      fields.category_id = "La categoría no existe o está inactiva.";
+    } else {
+      categoryId = body.category_id;
+    }
+  }
+  let description;
+  if (!partial || body.description !== undefined) {
+    description = textField(body, "description", "La descripción", fields, {
+      required: true,
+      max: 200,
+    });
+  }
+  let amountArs;
+  if (!partial || body.amount_ars !== undefined) {
+    if (!Number.isInteger(body.amount_ars) || body.amount_ars < 0) {
+      fields.amount_ars = "El importe debe ser un entero mayor o igual a 0.";
+    } else {
+      amountArs = body.amount_ars;
+    }
+  }
+  const createdBy = textField(body, "created_by", "El autor", fields, { max: 80 });
+  if (Object.keys(fields).length > 0) {
+    // A bad category reference is a semantic conflict (422); the remaining shape
+    // errors keep the usual 400 response used across the admin API.
+    const otherFields = Object.keys(fields).filter((key) => key !== "category_id");
+    if (otherFields.length === 0) fail(422, "Datos inválidos.", fields);
+    fail(400, "Datos inválidos.", fields);
+  }
+  return { date, categoryId, description, amountArs, createdBy };
+}
+
+function createExpenseRecord(body) {
+  const input = validateExpenseBody(body, { partial: false });
+  const id = randomUUID();
+  const timestamp = nowIso();
+  try {
+    withWriteTransaction(() => {
+      run(
+        `INSERT INTO expenses (id, date, category_id, description, amount_ars, created_by,
+                               created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        input.date,
+        input.categoryId,
+        input.description,
+        input.amountArs,
+        input.createdBy ?? "admin-local",
+        timestamp,
+        timestamp
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return expenseById(id);
+}
+
+function updateExpenseRecord(id, body) {
+  const current = expenseById(id);
+  if (!current) fail(404, `No existe el gasto ${id}.`);
+  const input = validateExpenseBody(body, { partial: true });
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE expenses SET date = ?, category_id = ?, description = ?, amount_ars = ?,
+                             created_by = ?, updated_at = ?
+          WHERE id = ?`,
+        input.date ?? current.date,
+        input.categoryId ?? current.category_id,
+        input.description ?? current.description,
+        input.amountArs ?? current.amount_ars,
+        input.createdBy === undefined ? current.created_by : input.createdBy,
+        nowIso(),
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return expenseById(id);
+}
+
+// Deletes are hard in v1: there is no expenses audit table yet, so removing a row
+// is final. The admin UI asks for confirmation before calling this route.
+function deleteExpenseRecord(id) {
+  const current = expenseById(id);
+  if (!current) fail(404, `No existe el gasto ${id}.`);
+  try {
+    withWriteTransaction(() => {
+      run(`DELETE FROM expenses WHERE id = ?`, id);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return { id, deleted: true };
+}
 
 const ROUTES = {
   "/api/health": () => ({
@@ -1874,6 +2195,38 @@ function handleGet(url, response) {
     sendJson(response, 200, closures({ from, to, month: null }));
     return;
   }
+  if (url.pathname === "/api/expense-categories") {
+    sendJson(response, 200, listExpenseCategories());
+    return;
+  }
+  if (url.pathname === "/api/expenses") {
+    const month = url.searchParams.get("month");
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    if (month !== null) {
+      if (!isMonth(month)) {
+        sendJson(response, 400, { error: "Parametro month invalido; se espera YYYY-MM." });
+        return;
+      }
+      const range = monthRange(month);
+      sendJson(response, 200, listExpenses(range.from, range.to));
+      return;
+    }
+    if (from === null || to === null) {
+      sendJson(response, 400, { error: "Envia month=YYYY-MM o from/to=YYYY-MM-DD." });
+      return;
+    }
+    if (!isDate(from) || !isDate(to)) {
+      sendJson(response, 400, { error: "Parametros from/to invalidos; se espera YYYY-MM-DD." });
+      return;
+    }
+    if (from > to) {
+      sendJson(response, 400, { error: "from no puede ser mayor que to." });
+      return;
+    }
+    sendJson(response, 200, listExpenses(from, to));
+    return;
+  }
   if (url.pathname === "/api/content") {
     const includeDemo = url.searchParams.get("includeDemo") === "1";
     sendJson(response, 200, content(includeDemo));
@@ -1968,6 +2321,34 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  if (pathname === "/api/expense-categories") {
+    sendJson(response, 201, createExpenseCategoryRecord(body));
+    return;
+  }
+  if (pathname === "/api/expense-categories/reorder") {
+    sendJson(response, 200, reorderExpenseCategories(body));
+    return;
+  }
+  contentMatch = /^\/api\/expense-categories\/([^/]+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updateExpenseCategoryRecord(routeId(contentMatch[1]), body));
+    return;
+  }
+  if (pathname === "/api/expenses") {
+    sendJson(response, 201, createExpenseRecord(body));
+    return;
+  }
+  contentMatch = /^\/api\/expenses\/([^/]+)\/delete$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, deleteExpenseRecord(routeId(contentMatch[1])));
+    return;
+  }
+  contentMatch = /^\/api\/expenses\/([^/]+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updateExpenseRecord(routeId(contentMatch[1]), body));
+    return;
+  }
+
   if (pathname === "/api/settings") {
     sendJson(response, 200, updateSettingsRecord(body));
     return;
@@ -2052,6 +2433,15 @@ export {
   reorderContacts,
   allContacts,
   content,
+  closures,
+  listExpenseCategories,
+  createExpenseCategoryRecord,
+  updateExpenseCategoryRecord,
+  reorderExpenseCategories,
+  listExpenses,
+  createExpenseRecord,
+  updateExpenseRecord,
+  deleteExpenseRecord,
   updateSettingsRecord,
   validateSettingsBody,
   validateCreateBody,

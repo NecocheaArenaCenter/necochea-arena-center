@@ -2158,3 +2158,85 @@ input {
   color: var(--dim);
   font-size: 11px;
 }
+
+/* Batch 3 - Closures expenses */
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.segmented__button {
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.segmented__button:hover {
+  color: var(--fg);
+}
+
+.segmented__button--active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 650;
+}
+
+.segmented__button--active:hover {
+  color: var(--accent-fg);
+}
+
+.expense-form {
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.category-add {
+  margin-bottom: 14px;
+}
+
+.category-add__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.category-add__row .inline-input {
+  flex: 1 1 auto;
+}
+
+.category-row__name {
+  width: min(260px, 100%);
+}
+
+.net-neg {
+  color: var(--red);
+  font-weight: 650;
+}
+
+@media (max-width: 560px) {
+  .segmented {
+    width: 100%;
+  }
+
+  .segmented__button {
+    flex: 1 1 auto;
+  }
+
+  .category-add__row {
+    flex-wrap: wrap;
+  }
+
+  .category-row__name {
+    width: 100%;
+  }
+}

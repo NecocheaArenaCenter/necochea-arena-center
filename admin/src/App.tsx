@@ -28,7 +28,7 @@ const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },
-  closures: { title: "Cierres", subtitle: "Devengado diario y mensual · solo lectura" },
+  closures: { title: "Cierres", subtitle: "Cierre diario y mensual · ingresos, gastos y neto" },
 };
 
 const DATE_SCREENS: Screen[] = ["dashboard", "reservations", "boxes"];

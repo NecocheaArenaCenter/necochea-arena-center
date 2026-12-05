@@ -1,21 +1,47 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import AuthForm from "@/app/auth-form";
 import { OPEN_AUTH_DIALOG_EVENT } from "@/app/auth-dialog-events";
 
 type AuthMode = "login" | "register";
 
-export default function AuthDialog() {
+type AuthDialogProps = {
+  profile: { username: string } | null;
+};
+
+const ACCOUNT_LINKS = [
+  { label: "Reservas", href: "/cuenta/reservas" },
+  { label: "Perfil", href: "/cuenta" },
+] as const;
+
+function getMenuItems(menu: HTMLElement | null) {
+  if (!menu) return [];
+  return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+}
+
+export default function AuthDialog({ profile }: AuthDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [mode, setMode] = useState<AuthMode>("login");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
+  const menuWrapperRef = useRef<HTMLDivElement>(null);
+  const menuListRef = useRef<HTMLDivElement>(null);
+  const pendingMenuFocusRef = useRef<"first" | "last" | null>(null);
+  const menuId = useId();
+  const isAuthenticated = profile !== null;
 
   useEffect(() => {
     function openLoginDialog() {
+      if (isAuthenticated) {
+        setIsMenuOpen(false);
+        return;
+      }
+
       setMode("login");
       setIsOpen(true);
     }
@@ -25,7 +51,7 @@ export default function AuthDialog() {
     return () => {
       window.removeEventListener(OPEN_AUTH_DIALOG_EVENT, openLoginDialog);
     };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,6 +98,36 @@ export default function AuthDialog() {
     }
   }, [isOpen, mode]);
 
+  useEffect(() => {
+    if (!isMenuOpen) return;
+
+    const pending = pendingMenuFocusRef.current;
+    pendingMenuFocusRef.current = null;
+    if (!pending) return;
+
+    const items = getMenuItems(menuListRef.current);
+    const target = pending === "first" ? items[0] : items[items.length - 1];
+    target?.focus();
+  }, [isMenuOpen]);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+
+    function onPointerDown(event: PointerEvent) {
+      const wrapper = menuWrapperRef.current;
+      if (!wrapper || !(event.target instanceof Node)) return;
+      if (wrapper.contains(event.target)) return;
+
+      setIsMenuOpen(false);
+    }
+
+    document.addEventListener("pointerdown", onPointerDown);
+
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [isMenuOpen]);
+
   function toggleDialog() {
     if (isOpen) {
       setIsOpen(false);
@@ -82,18 +138,153 @@ export default function AuthDialog() {
     setIsOpen(true);
   }
 
+  function openMenu(focus: "first" | "last") {
+    pendingMenuFocusRef.current = focus;
+    setIsMenuOpen(true);
+  }
+
+  function closeMenu(returnFocus = false) {
+    setIsMenuOpen(false);
+    if (returnFocus) triggerRef.current?.focus();
+  }
+
+  function toggleMenu() {
+    setIsMenuOpen((open) => !open);
+  }
+
+  function handleMenuEscapeAndTab(event: ReactKeyboardEvent<HTMLElement>) {
+    if (!isMenuOpen) return false;
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+      return true;
+    }
+
+    if (event.key === "Tab") {
+      if (document.activeElement !== triggerRef.current) {
+        triggerRef.current?.focus();
+      }
+      setIsMenuOpen(false);
+      return true;
+    }
+
+    return false;
+  }
+
+  function onTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (handleMenuEscapeAndTab(event)) return;
+
+    if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      if (isMenuOpen) {
+        getMenuItems(menuListRef.current)[0]?.focus();
+      } else {
+        openMenu("first");
+      }
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (isMenuOpen) {
+        const items = getMenuItems(menuListRef.current);
+        items[items.length - 1]?.focus();
+      } else {
+        openMenu("last");
+      }
+    }
+  }
+
+  function onMenuListKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (handleMenuEscapeAndTab(event)) return;
+
+    const items = getMenuItems(menuListRef.current);
+    if (!items.length) return;
+
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+
+    switch (event.key) {
+      case "ArrowDown": {
+        event.preventDefault();
+        const nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+        items[nextIndex]?.focus();
+        break;
+      }
+
+      case "ArrowUp": {
+        event.preventDefault();
+        const nextIndex =
+          currentIndex < 0 ? items.length - 1 : (currentIndex - 1 + items.length) % items.length;
+        items[nextIndex]?.focus();
+        break;
+      }
+
+      case "Home":
+        event.preventDefault();
+        items[0]?.focus();
+        break;
+
+      case "End":
+        event.preventDefault();
+        items[items.length - 1]?.focus();
+        break;
+    }
+  }
+
   return (
     <>
-      <button
-        ref={triggerRef}
-        className="header-cta"
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        onClick={toggleDialog}
-      >
-        Ingresar <span aria-hidden="true">↗</span>
-      </button>
+      {profile ? (
+        <div className="account-menu" ref={menuWrapperRef}>
+          <button
+            ref={triggerRef}
+            className="header-cta account-menu__trigger"
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            aria-controls={menuId}
+            onClick={toggleMenu}
+            onKeyDown={onTriggerKeyDown}
+          >
+            {profile.username} <span aria-hidden="true">▾</span>
+          </button>
+
+          {isMenuOpen && (
+            <div
+              ref={menuListRef}
+              id={menuId}
+              className="account-menu__list"
+              role="menu"
+              aria-label="Cuenta"
+              onKeyDown={onMenuListKeyDown}
+            >
+              {ACCOUNT_LINKS.map((item) => (
+                <Link
+                  key={item.href}
+                  className="account-menu__item"
+                  role="menuitem"
+                  href={item.href}
+                  onClick={() => setIsMenuOpen(false)}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <button
+          ref={triggerRef}
+          className="header-cta"
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={isOpen}
+          onClick={toggleDialog}
+        >
+          Ingresar <span aria-hidden="true">↗</span>
+        </button>
+      )}
 
       {isOpen && createPortal(
         <div

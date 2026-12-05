@@ -271,3 +271,179 @@ export async function getCalendarData(today: string, canViewPastDays: boolean) {
     slotDurationMinutes: numberValue(settings.slot_duration_minutes, "slot_duration_minutes"),
   };
 }
+
+export type UserFavorite = { id: string; title: string; imagePath: string };
+
+export async function getUserFavorites(profileId: string): Promise<UserFavorite[]> {
+  const database = getDatabase();
+  const result = await database.execute({
+    sql: `SELECT g.id, g.title, g.image_path
+          FROM game_favorites f
+          JOIN games g ON g.id = f.game_id
+          WHERE f.profile_id = ?
+          ORDER BY f.created_at, g.title`,
+    args: [profileId],
+  });
+
+  return result.rows.map((row) => ({
+    id: stringValue(row.id, "id"),
+    title: stringValue(row.title, "title"),
+    imagePath: stringValue(row.image_path, "image_path"),
+  }));
+}
+
+// `profiles` has no `address` column yet (future migration), so read it defensively.
+export async function getProfileAddress(profileId: string): Promise<string | undefined> {
+  const database = getDatabase();
+  const result = await database.execute({
+    sql: "SELECT * FROM profiles WHERE id = ?",
+    args: [profileId],
+  });
+  const row = result.rows[0];
+  if (!row) return undefined;
+
+  const address = row.address;
+  if (typeof address !== "string") return undefined;
+  return address.trim().length > 0 ? address : undefined;
+}
+
+export type UserReservationPlayer = {
+  profileId: string;
+  username: string;
+  position: number;
+  isOrganizer: boolean;
+};
+
+export type UserReservationBox = { id: string; side: "A" | "B"; number: number };
+
+export type UserReservation = {
+  id: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationHours: number;
+  organizerProfileId: string;
+  organizerUsername: string;
+  status: "pending_payment" | "reserved" | "occupied" | "completed" | "cancelled";
+  paymentStatus: "pending" | "approved" | "rejected" | "expired" | "refunded" | "partially_refunded";
+  paymentMethod: "cash" | "transfer" | "mercadopago" | null;
+  totalPriceArs: number;
+  boxes: UserReservationBox[];
+  players: UserReservationPlayer[];
+  viewerRole: "organizer" | "guest";
+};
+
+type UserReservationPaymentStatus = UserReservation["paymentStatus"];
+type UserReservationPaymentMethod = UserReservation["paymentMethod"];
+
+function reservationPaymentStatusValue(value: DatabaseValue): UserReservationPaymentStatus {
+  const status = stringValue(value, "payment_status");
+  if (
+    status !== "pending" &&
+    status !== "approved" &&
+    status !== "rejected" &&
+    status !== "expired" &&
+    status !== "refunded" &&
+    status !== "partially_refunded"
+  ) {
+    throw new Error("A reservation has an invalid payment status in the database.");
+  }
+  return status;
+}
+
+function reservationPaymentMethodValue(value: DatabaseValue): UserReservationPaymentMethod {
+  if (value === null) return null;
+  const method = stringValue(value, "payment_method");
+  if (method !== "cash" && method !== "transfer" && method !== "mercadopago") {
+    throw new Error("A reservation has an invalid payment method in the database.");
+  }
+  return method;
+}
+
+export async function getUserReservations(profileId: string): Promise<UserReservation[]> {
+  const database = getDatabase();
+  const reservationResult = await database.execute({
+    sql: `SELECT r.*, p.username AS organizer_username
+          FROM reservations r
+          JOIN profiles p ON p.id = r.organizer_profile_id
+          WHERE r.organizer_profile_id = ?
+             OR r.id IN (SELECT reservation_id FROM reservation_players WHERE profile_id = ?)
+          ORDER BY r.date, r.start_time`,
+    args: [profileId, profileId],
+  });
+
+  if (reservationResult.rows.length === 0) return [];
+
+  const reservationIds = reservationResult.rows.map((row) => stringValue(row.id, "id"));
+  const placeholders = reservationIds.map(() => "?").join(",");
+
+  const [playerResult, boxResult] = await Promise.all([
+    database.execute({
+      sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, p.username
+            FROM reservation_players rp
+            JOIN profiles p ON p.id = rp.profile_id
+            WHERE rp.reservation_id IN (${placeholders})
+            ORDER BY rp.position`,
+      args: reservationIds,
+    }),
+    database.execute({
+      sql: `SELECT rb.reservation_id, rb.box_id, b.side, b.number
+            FROM reservation_boxes rb
+            JOIN pc_boxes b ON b.id = rb.box_id
+            WHERE rb.reservation_id IN (${placeholders})
+            ORDER BY rb.position`,
+      args: reservationIds,
+    }),
+  ]);
+
+  const playersByReservation = new Map<string, UserReservationPlayer[]>();
+  for (const row of playerResult.rows) {
+    const reservationId = stringValue(row.reservation_id, "reservation_id");
+    const players = playersByReservation.get(reservationId) ?? [];
+    players.push({
+      profileId: stringValue(row.profile_id, "profile_id"),
+      username: stringValue(row.username, "username"),
+      position: numberValue(row.position, "position"),
+      isOrganizer: false,
+    });
+    playersByReservation.set(reservationId, players);
+  }
+
+  const boxesByReservation = new Map<string, UserReservationBox[]>();
+  for (const row of boxResult.rows) {
+    const reservationId = stringValue(row.reservation_id, "reservation_id");
+    const boxes = boxesByReservation.get(reservationId) ?? [];
+    boxes.push({
+      id: stringValue(row.box_id, "box_id"),
+      side: boxSideValue(row.side),
+      number: numberValue(row.number, "number"),
+    });
+    boxesByReservation.set(reservationId, boxes);
+  }
+
+  return reservationResult.rows.map((row) => {
+    const id = stringValue(row.id, "id");
+    const organizerProfileId = stringValue(row.organizer_profile_id, "organizer_profile_id");
+    const players = (playersByReservation.get(id) ?? []).map((player) => ({
+      ...player,
+      isOrganizer: player.profileId === organizerProfileId,
+    }));
+
+    return {
+      id,
+      date: stringValue(row.date, "date"),
+      startTime: stringValue(row.start_time, "start_time"),
+      endTime: stringValue(row.end_time, "end_time"),
+      durationHours: numberValue(row.duration_hours, "duration_hours"),
+      organizerProfileId,
+      organizerUsername: stringValue(row.organizer_username, "organizer_username"),
+      status: reservationStatusValue(row.status),
+      paymentStatus: reservationPaymentStatusValue(row.payment_status),
+      paymentMethod: reservationPaymentMethodValue(row.payment_method),
+      totalPriceArs: numberValue(row.total_price_ars, "total_price_ars"),
+      boxes: boxesByReservation.get(id) ?? [],
+      players,
+      viewerRole: organizerProfileId === profileId ? "organizer" : "guest",
+    } satisfies UserReservation;
+  });
+}

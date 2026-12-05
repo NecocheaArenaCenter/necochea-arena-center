@@ -4,7 +4,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { signOutAction } from "@/app/auth/actions";
+import FavoritesCarousel from "@/app/cuenta/favorites-carousel";
 import { getCurrentProfile } from "@/lib/auth/session";
+import { getProfileAddress, getUserFavorites } from "@/lib/db/queries";
 
 export const metadata: Metadata = {
   title: "Mi cuenta",
@@ -30,6 +32,11 @@ async function AccountDetails({ searchParams }: AccountPageProps) {
   if (!profile) {
     redirect("/login");
   }
+
+  const [address, favorites] = await Promise.all([
+    getProfileAddress(profile.id),
+    getUserFavorites(profile.id),
+  ]);
 
   return (
     <main className="account-page">
@@ -67,8 +74,28 @@ async function AccountDetails({ searchParams }: AccountPageProps) {
             <div><dt>Nick</dt><dd>{profile.username}</dd></div>
             <div><dt>Correo</dt><dd>{profile.email}</dd></div>
             <div><dt>Teléfono</dt><dd>{profile.phone}</dd></div>
+            <div><dt>Dirección</dt><dd>{address ?? "Sin dirección"}</dd></div>
+            <div><dt>Nombre completo</dt><dd>{profile.fullName}</dd></div>
           </dl>
+
+          <div className="account-edit">
+            <p id="account-edit-note">Próxima tanda: edición de perfil</p>
+            <button
+              className="account-disabled-button"
+              type="button"
+              disabled
+              title="La edición de perfil se habilitará en la próxima tanda."
+              aria-describedby="account-edit-note"
+            >
+              Editar perfil
+            </button>
+          </div>
         </div>
+
+        <section className="account-favorites" aria-labelledby="account-favorites-title">
+          <h2 id="account-favorites-title">Tus juegos favoritos</h2>
+          <FavoritesCarousel favorites={favorites} />
+        </section>
 
         <div className="account-next">
           <span className="account-label">{profile.role === "admin" ? "PANEL ADMINISTRATIVO" : "PRÓXIMAMENTE"}</span>
@@ -77,7 +104,14 @@ async function AccountDetails({ searchParams }: AccountPageProps) {
               ? "El acceso de administrador ya está reconocido. Las herramientas de gestión se incorporarán en la siguiente etapa."
               : "Tus juegos favoritos ya se guardan desde la sección Juegos. En una próxima etapa vas a poder consultar tu historial de horas jugadas."}
           </p>
-          <Link className="button button--ghost" href="/">Volver al sitio <span aria-hidden="true">↗</span></Link>
+          <div className="account-actions">
+            <Link className="button button--primary" href="/cuenta/reservas">
+              Ver mis reservas <span aria-hidden="true">↗</span>
+            </Link>
+            <Link className="button button--ghost" href="/">
+              Volver al sitio <span aria-hidden="true">↗</span>
+            </Link>
+          </div>
         </div>
       </section>
     </main>

@@ -50,7 +50,7 @@ async function HomeContent() {
           <a href="#precios">Precios</a>
           <a href="#contacto">Contacto</a>
         </nav>
-        <AuthDialog />
+        <AuthDialog profile={profile ? { username: profile.username } : null} />
       </header>
 
       <main>

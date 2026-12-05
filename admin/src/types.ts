@@ -33,6 +33,12 @@ export interface ReservationRow {
   source: string;
   notes: string | null;
   created_at: string;
+  updated_at: string;
+  end_date: string;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  confirmation_source: string | null;
+  proof_reference: string | null;
   organizer: string;
   organizer_name: string;
   players: string[];
@@ -190,8 +196,25 @@ export interface ClosuresPayload {
 export interface HealthPayload {
   ok: boolean;
   readonly: boolean;
+  writes?: boolean;
   database: string;
+  pragma?: { journal_mode: string; busy_timeout: number };
   now: string;
   counts: { profiles: number; games: number; boxes: number; reservations: number };
   migrations: { name: string; applied_at: string }[];
+}
+export interface CreateReservationPayload {
+  date: string;
+  start_time: string;
+  duration_hours: number;
+  organizer_username: string;
+  player_usernames: string[];
+  box_ids?: string[];
+  payment_approved: boolean;
+  notes?: string | null;
+}
+
+export interface ApiErrorPayload {
+  error: string;
+  fields?: Record<string, string>;
 }

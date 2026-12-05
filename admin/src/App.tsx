@@ -23,7 +23,7 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
 
 const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   dashboard: { title: "Dashboard", subtitle: "Próximas reservas y ocupación de PCs" },
-  reservations: { title: "Reservas", subtitle: "Bandeja diaria de solo lectura" },
+  reservations: { title: "Reservas", subtitle: "Bandeja diaria · escrituras locales" },
   boxes: { title: "PCs", subtitle: "Estado de los 12 boxes" },
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
@@ -157,7 +157,7 @@ export function App() {
           <p className="sidebar__meta">
             {health.data ? health.data.counts.reservations + " reservas en la base" : "SQLite local"}
           </p>
-          <p className="sidebar__meta sidebar__meta--strong">Solo lectura · 127.0.0.1</p>
+          <p className="sidebar__meta sidebar__meta--strong">Escrituras locales · 127.0.0.1</p>
         </div>
       </aside>
 
@@ -199,8 +199,8 @@ export function App() {
         </div>
 
         <footer className="app-footer">
-          <span>Necochea Arena Center · Admin local de solo lectura</span>
-          <span>Los cambios se hacen desde el sitio público o el admin completo (F2+)</span>
+          <span>Necochea Arena Center · Admin local (SQLite compartida)</span>
+          <span>Option A: mismo PC y misma base · no exponer el admin en red</span>
         </footer>
       </main>
     </div>

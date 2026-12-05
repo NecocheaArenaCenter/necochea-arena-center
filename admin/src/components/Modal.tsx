@@ -7,12 +7,14 @@ export function Modal({
   onClose,
   children,
   footer,
+  className = "",
 }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  className?: string;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -72,7 +74,7 @@ export function Modal({
     >
       <div
         ref={dialogRef}
-        className="modal"
+        className={"modal" + (className ? " " + className : "")}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

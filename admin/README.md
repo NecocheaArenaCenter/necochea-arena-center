@@ -1,21 +1,37 @@
-# NAC Admin (local, solo lectura)
+# NAC Admin (local, lecturas + escrituras)
 
-Shell de administracion **local** para Necochea Arena Center. Es una app separada del sitio
-publico Next.js: no comparte codigo, no se despliega y no altera la base.
+Panel de administración **local** para Necochea Arena Center. Es una app separada del sitio
+público Next.js: no comparte código ni se despliega, pero en **Option A** sí comparte la base
+SQLite con el sitio.
 
 - **Frontend:** Vite + React + TypeScript (`src/`), estilos propios en `src/styles.css`.
-- **API:** Node puro en `server.mjs` con `node:sqlite` (`DatabaseSync`, `readOnly: true`).
+- **API:** Node puro en `server.mjs` con `node:sqlite` (`DatabaseSync`, lectura/escritura).
 - **Base:** `../data/nac.db` (SQLite local, con 0001-0003 aplicadas y fixtures demo).
-- **Solo lectura:** ningun endpoint escribe. No hay login porque escucha solo en `127.0.0.1`.
+
+- **Option A:** el sitio Next y este admin corren en la misma PC contra `../data/nac.db`. Las
+  escrituras del admin son escrituras reales que el calendario público lee al instante.
+- **Solo 127.0.0.1:** no hay login; el servidor escucha únicamente en loopback. **No exponer el
+  admin en la red ni en Internet.**
 - **No afecta a Vercel:** es una carpeta anidada con su propio `package.json`; el build del sitio
-  publico sigue siendo el Next de la raiz.
+  público sigue siendo el Next de la raíz. Turso/Vercel quedan fuera de esta operación local.
+
+## Option A: una sola PC, una sola base
+
+- La API abre la SQLite en modo lectura/escritura con `PRAGMA journal_mode=WAL`,
+  `PRAGMA busy_timeout=5000` y `PRAGMA foreign_keys=ON` (mismo criterio que el driver F1).
+- Cada escritura usa `BEGIN IMMEDIATE`, mantiene la transacción corta y hace `COMMIT` antes de
+  responder. Así el sitio Next ve el cambio de inmediato y se evita bloquear lecturas.
+- El claim de `reservation_slots` (PK `date, box_id, slot_start`) es el último paso: un conflicto
+  de PK aborta toda la reserva y devuelve `409`.
+- **Backup:** antes de operar, copiá `data/nac.db` (con la app detenida) o usá
+  `sqlite3 data/nac.db ".backup 'backup-nac.db'"`. WAL mantiene `-wal` y `-shm` al lado del archivo.
 
 ## Requisitos
 
 - Node.js >= 22.13 (usa `node:sqlite`; probado con Node 26).
-- La base local creada con `npm run db:setup` en la raiz del repo.
+- La base local creada con `npm run db:setup` en la raíz del repo.
 
-## Como correr
+## Cómo correr
 
 ```bash
 cd admin
@@ -23,16 +39,13 @@ npm install
 npm run dev
 ```
 
-`npm run dev` levanta en paralelo:
-
-| Proceso | URL | Que hace |
+| Proceso | URL | Qué hace |
 |---|---|---|
-| API | `http://127.0.0.1:3001` | Lee `../data/nac.db` en modo read-only |
+| API | `http://127.0.0.1:3001` | Lee y escribe `../data/nac.db` |
 | Vite | `http://127.0.0.1:5173` | UI con proxy `/api` -> `127.0.0.1:3001` |
 
-Abrir <http://127.0.0.1:5173>.
-
-Tambien se pueden correr por separado con `npm run dev:api` y `npm run dev:web`.
+Abrir <http://127.0.0.1:5173>. También se pueden correr por separado con `npm run dev:api` y
+`npm run dev:web`.
 
 ## Build
 
@@ -42,46 +55,121 @@ npm run build
 
 Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se publica.
 
-## Endpoints (GET, JSON)
+## Endpoints GET (sin cambios)
 
 | Ruta | Contenido |
 |---|---|
-| `/api/health` | Estado, ruta de la base, conteos y migraciones aplicadas |
-| `/api/overview?date=YYYY-MM-DD` | KPIs del dia, reservas, estado de PCs y proximas 5 |
+| `/api/health` | Estado, ruta de la base, WAL/busy_timeout, conteos y migraciones |
+| `/api/overview?date=YYYY-MM-DD` | KPIs del día, reservas, estado de PCs y próximas 5 |
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
 | `/api/profiles` | Perfiles con rol y flag demo (incluye PII: es local) |
-| `/api/settings` | `site_settings` (horarios, duracion de turno, `transfer_alias`) |
-| `/api/content?includeDemo=1` | Catalogo + tarifas + top 5 favoritos + settings + contacto del sitio |
+| `/api/settings` | `site_settings` (horarios, duración de turno, `transfer_alias`) |
+| `/api/content?includeDemo=1` | Catálogo + tarifas + top 5 favoritos + settings + contacto |
 | `/api/closures?month=YYYY-MM` | Devengado del mes, conteos y detalle diario |
-| `/api/closures?from=YYYY-MM-DD&to=YYYY-MM-DD` | Devengado de un rango o de un dia puntual |
+| `/api/closures?from=YYYY-MM-DD&to=YYYY-MM-DD` | Devengado de un rango o de un día |
 
-Sin `date` se usa la fecha local de hoy. La API rechaza metodos que no sean GET y valida el
-formato de fecha/mes. El devengado es la suma de `reservations.total_price_ars` de reservas no
-canceladas; no implica cobro efectivo ni cierre de caja.
+## Endpoints POST (escrituras locales)
 
-`includeDemo` en `/api/content` controla si el top 5 de favoritos incluye perfiles demo. Por
-defecto se excluyen (`is_demo = 0`); la UI local pide `includeDemo=1` porque la base de desarrollo
-es 100% demo y lo indica en pantalla.
+| Ruta | Efecto |
+|---|---|
+| `POST /api/reservations` | Crea una reserva local (transacción única, slots al final) |
+| `POST /api/reservations/:id/approve-payment` | Aprueba el pago y pasa a `reserved` |
+| `POST /api/reservations/:id/complete` | Finaliza una reserva `reserved`/`occupied` |
+
+Todas las respuestas de escritura devuelven la reserva con la misma forma que
+`GET /api/reservations` (incluye `players[]`, `boxes[]`, `end_date` y datos de confirmación).
+
+### Crear reserva
+
+```http
+POST /api/reservations
+Content-Type: application/json
+
+{
+  "date": "2026-12-20",
+  "start_time": "18:00",
+  "duration_hours": 2,
+  "organizer_username": "ana",
+  "player_usernames": ["jose", "luis"],
+  "box_ids": ["A1", "A2", "A3"],
+  "payment_approved": false,
+  "notes": "Reserva tomada por teléfono"
+}
+```
+`box_ids` es opcional: si falta, el servidor elige PCs libres. Si se envía, debe traer exactamente
+una PC por jugador (el organizador siempre cuenta como jugador; si no aparece en
+`player_usernames`, se agrega primero).
+
+Reglas principales:
+
+- `date` `YYYY-MM-DD`; `start_time` `HH:mm`; `duration_hours` entero 1-6 alineado a la grilla de
+  `slot_duration_minutes`.
+- El inicio debe caer dentro del horario de atención y en la grilla. Una reserva del mismo día no
+  puede terminar después del cierre.
+- Las reservas que cruzan medianoche se permiten desde el admin: se guarda `end_date` y se escriben
+  slots en ambos días calendario.
+- Jugadores: 1-6 en total, sin repetir; se aceptan perfiles registrados y demo.
+- Disponibilidad: se validan mantenimiento, reservas no canceladas y slots ya tomados, para todo el
+  intervalo. Sin PCs libres suficientes o con una PC ocupada -> `409`.
+- Precio: se busca `pricing_tiers.hourly_price_ars` por cantidad de jugadores, se guarda el snapshot
+  y `total_price_ars = hourly_price_ars * duration_hours`.
+- Estado inicial: `payment_approved ? "reserved" : "pending_payment"`; `payment_status`
+  `approved|pending`; `visibility='public'`; `source='admin'`; con pago aprobado se completan
+  `confirmed_by='admin-local'`, `confirmed_at`, `confirmation_source='admin_manual'`.
+- Errores: `400` body/forma inválida con `fields`, `404` ruta/reserva inexistente, `409` conflicto
+  de disponibilidad/slots, `422` validación semántica, `503` base ocupada.
+
+### Aprobar pago
+
+```http
+POST /api/reservations/<id>/approve-payment
+Content-Type: application/json
+
+{ "proof_reference": "transferencia 1234" }
+```
+
+Idempotente: si el pago ya estaba aprobado devuelve la reserva sin cambios. Si estaba
+`pending_payment`, la pasa a `reserved`, setea `payment_status='approved'`, `confirmed_by`,
+`confirmed_at`, `confirmation_source` y `updated_at`. `proof_reference` es opcional.
+
+### Finalizar
+
+```http
+POST /api/reservations/<id>/complete
+```
+
+Solo desde `reserved` o `occupied`; setea `status='completed'` y `updated_at`. Otro estado -> `422`.
+
+## Tests / verificación
+
+Los tests de escritura **nunca** deben correr contra `data/nac.db`. Usar una copia y apuntar la API
+con `ADMIN_DB_PATH`:
+
+```powershell
+$tmp = Join-Path $env:TEMP "nac-admin-test"
+New-Item -ItemType Directory -Force $tmp | Out-Null
+Copy-Item data/nac.db $tmp
+$env:ADMIN_DB_PATH = Join-Path $tmp "nac.db"
+$env:ADMIN_API_PORT = 3999
+node admin/server.mjs
+```
+
+Verificar: crear -> aparece en `GET /api/reservations`; aprobar -> `reserved/approved`; finalizar ->
+`completed`; doble reserva de la misma PC/slot -> `409`; snapshot de precio correcto; reserva
+nocturna con slots en ambos días. Al terminar, detener el server y borrar la copia.
 
 ## Pantallas
 
-Orden del menu: Dashboard, Reservas, PCs, Juegos, Contenido web, Usuarios, Cierres.
+- **Reservas:** bandeja diaria con detalle, botón **"Se aprobó el pago"**, **"Finalizar"** y el
+  modal **"+ Nueva reserva"** con organizador, jugadores, fecha/hora/duración, PCs (automáticas u
+  opcionales), pago aprobado y notas. Después de cada escritura se refresca la lista.
+- **Dashboard / PCs / Juegos / Contenido web / Usuarios / Cierres:** sin cambios funcionales.
 
-- **Dashboard:** proximas reservas (estado, organizador y jugadores) y ocupacion de PCs.
-- **Reservas:** bandeja diaria con modal de detalle de solo lectura y botones deshabilitados para
-  la proxima tanda de escritura.
-- **PCs:** estado de los 12 boxes por fecha.
-- **Juegos:** catalogo plataforma primero (elegis una plataforma y ves sus juegos).
-- **Contenido web:** tarjetas de juegos, tarifas, top 5 favoritos, contacto base (direccion,
-  horario, Instagram, WhatsApp, mapa), catalogo de campos opcionales, alias de transferencia y
-  preview del mensaje de reserva.
-- **Usuarios:** perfiles registrados y demo.
-- **Cierres:** devengado diario y mensual con detalle por dia y placeholder de gastos/inversion.
+## Límites
 
-## Limites
-
-- Sin escrituras, sin autenticacion, sin edicion de contenido (F2+).
+- Sin autenticación: es una herramienta local. El bind es `127.0.0.1`; no exponerla.
+- Hacer backup de la base antes de operar (Option A: es la base real del sitio en esta PC).
 - No modificar `app/`, `lib/`, `db/` ni `scripts/` desde este shell.
-- Herramienta de desarrollo local: no exponer en red ni desplegar.
+- El admin no habla con Turso, Vercel ni MercadoPago; las escrituras son SQLite local.

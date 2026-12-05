@@ -1,5 +1,9 @@
-// NAC Admin API - read-only local helper for data/nac.db.
-// Binds to 127.0.0.1 only, opens SQLite with readOnly: true and never writes.
+// NAC Admin API - local helper for data/nac.db (reads + local writes).
+// Option A: the Next.js site and this admin run on the same PC and share the
+// same SQLite file. Writes use BEGIN IMMEDIATE and commit before responding so
+// the public calendar sees them immediately. Binds to 127.0.0.1 only; never
+// expose this server on a network.
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,6 +12,9 @@ import { DatabaseSync } from "node:sqlite";
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
+const MAX_PLAYERS = 6;
+const MAX_BODY_BYTES = 64 * 1024;
+const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
 let dbError = null;
@@ -20,7 +27,8 @@ function getDb() {
     throw dbError;
   }
   try {
-    db = new DatabaseSync(DB_PATH, { readOnly: true });
+    db = new DatabaseSync(DB_PATH);
+    db.exec(DB_PRAGMAS);
   } catch (error) {
     dbError = error instanceof Error ? error : new Error(String(error));
     throw dbError;
@@ -36,6 +44,10 @@ function one(sql, ...params) {
   return getDb().prepare(sql).get(...params) ?? null;
 }
 
+function run(sql, ...params) {
+  return getDb().prepare(sql).run(...params);
+}
+
 function todayISO() {
   const now = new Date();
   const pad = (value) => String(value).padStart(2, "0");
@@ -44,6 +56,17 @@ function todayISO() {
 
 function isDate(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function isCalendarDate(value) {
+  if (!isDate(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
 }
 
 function isMonth(value) {
@@ -61,26 +84,103 @@ function monthRange(month) {
   };
 }
 
+function pad(value) {
+  return String(value).padStart(2, "0");
+}
+
+function minutesFromTime(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function shiftDateTime(date, time, deltaMinutes) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  const base = Date.UTC(year, month - 1, day, hours, minutes) + deltaMinutes * 60_000;
+  const shifted = new Date(base);
+  return {
+    date: `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`,
+    time: `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`,
+  };
+}
+
+function dateTimeKey(date, time) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hours, minutes] = time.split(":").map(Number);
+  return Date.UTC(year, month - 1, day, hours, minutes);
+}
+
+class HttpError extends Error {
+  constructor(status, message, fields) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+    if (fields && Object.keys(fields).length > 0) this.fields = fields;
+  }
+}
+
+function fail(status, message, fields) {
+  throw new HttpError(status, message, fields);
+}
+
+function errorMessage(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sqliteKind(error) {
+  const message = errorMessage(error);
+  const code =
+    error && typeof error === "object" && typeof error.code === "string" ? error.code : "";
+  const errcode =
+    error && typeof error === "object" && typeof error.errcode === "number" ? error.errcode : undefined;
+  if (code === "SQLITE_BUSY" || errcode === 5 || message.includes("database is locked")) return "busy";
+  if (
+    code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+    code === "SQLITE_CONSTRAINT_UNIQUE" ||
+    errcode === 1555 ||
+    errcode === 2067 ||
+    message.includes("UNIQUE constraint failed") ||
+    message.includes("PRIMARY KEY constraint failed")
+  ) {
+    return "unique";
+  }
+  if (
+    code === "SQLITE_CONSTRAINT_FOREIGNKEY" ||
+    errcode === 787 ||
+    message.includes("FOREIGN KEY constraint failed")
+  ) {
+    return "foreign_key";
+  }
+  if (code === "SQLITE_CONSTRAINT_CHECK" || errcode === 275 || message.includes("CHECK constraint failed")) {
+    return "check";
+  }
+  if (
+    code === "SQLITE_CONSTRAINT_NOTNULL" ||
+    errcode === 1299 ||
+    message.includes("NOT NULL constraint failed")
+  ) {
+    return "not_null";
+  }
+  return "unknown";
+}
+
+function isSlotConflict(error) {
+  return sqliteKind(error) === "unique" && errorMessage(error).includes("reservation_slots");
+}
+
 const RESERVATION_COLUMNS = `
-  r.id, r.date, r.start_time, r.end_time, r.duration_hours, r.status, r.payment_status,
+  r.id, r.date, r.end_date, r.start_time, r.end_time, r.duration_hours, r.status, r.payment_status,
   r.payment_method, r.visibility, r.hourly_price_ars, r.total_price_ars, r.extras_total_ars,
-  r.final_amount_ars, r.source, r.notes, r.created_at,
+  r.final_amount_ars, r.source, r.notes, r.created_at, r.updated_at,
+  r.confirmed_by, r.confirmed_at, r.confirmation_source, r.proof_reference,
   p.username AS organizer, p.full_name AS organizer_name
 `;
 
-function reservationRows(date) {
-  const rows = all(
-    `SELECT ${RESERVATION_COLUMNS}
-       FROM reservations r
-       JOIN profiles p ON p.id = r.organizer_profile_id
-      WHERE r.date = ?
-      ORDER BY r.start_time, r.end_time, p.username`,
-    date
-  );
-  return rows.map((row) => ({
+function decorateReservation(row) {
+  return {
     ...row,
     players: all(
-      `SELECT pr.username, pr.full_name
+      `SELECT pr.username
          FROM reservation_players rp
          JOIN profiles pr ON pr.id = rp.profile_id
         WHERE rp.reservation_id = ?
@@ -91,11 +191,33 @@ function reservationRows(date) {
       `SELECT box_id FROM reservation_boxes WHERE reservation_id = ? ORDER BY position`,
       row.id
     ).map((box) => box.box_id),
-  }));
+  };
+}
+
+function reservationById(id) {
+  const row = one(
+    `SELECT ${RESERVATION_COLUMNS}
+       FROM reservations r
+       JOIN profiles p ON p.id = r.organizer_profile_id
+      WHERE r.id = ?`,
+    id
+  );
+  return row ? decorateReservation(row) : null;
+}
+
+function reservationRows(date) {
+  return all(
+    `SELECT ${RESERVATION_COLUMNS}
+       FROM reservations r
+       JOIN profiles p ON p.id = r.organizer_profile_id
+      WHERE r.date = ?
+      ORDER BY r.start_time, r.end_time, p.username`,
+    date
+  ).map(decorateReservation);
 }
 
 function upcomingRows(limit) {
-  const rows = all(
+  return all(
     `SELECT ${RESERVATION_COLUMNS}
        FROM reservations r
        JOIN profiles p ON p.id = r.organizer_profile_id
@@ -104,19 +226,7 @@ function upcomingRows(limit) {
       LIMIT ?`,
     todayISO(),
     limit
-  );
-  return rows.map((row) => ({
-    ...row,
-    players: all(
-      `SELECT pr.username FROM reservation_players rp JOIN profiles pr ON pr.id = rp.profile_id
-        WHERE rp.reservation_id = ? ORDER BY rp.position`,
-      row.id
-    ).map((player) => player.username),
-    boxes: all(
-      `SELECT box_id FROM reservation_boxes WHERE reservation_id = ? ORDER BY position`,
-      row.id
-    ).map((box) => box.box_id),
-  }));
+  ).map(decorateReservation);
 }
 
 function boxRows(date) {
@@ -306,9 +416,14 @@ function content(includeDemo) {
 const ROUTES = {
   "/api/health": () => ({
     ok: true,
-    readonly: true,
+    readonly: false,
+    writes: true,
     database: DB_PATH,
     now: new Date().toISOString(),
+    pragma: {
+      journal_mode: one(`PRAGMA journal_mode`).journal_mode,
+      busy_timeout: one(`PRAGMA busy_timeout`).timeout,
+    },
     counts: {
       profiles: one(`SELECT COUNT(*) AS n FROM profiles`).n,
       games: one(`SELECT COUNT(*) AS n FROM games`).n,
@@ -333,87 +448,682 @@ const ROUTES = {
          FROM site_settings WHERE id = 1`
     ),
 };
+function settingsRow() {
+  const settings = one(
+    `SELECT opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours, transfer_alias
+       FROM site_settings WHERE id = 1`
+  );
+  if (!settings) throw new Error("La tabla site_settings no tiene la fila id = 1.");
+  return settings;
+}
 
-function sendJson(response, statusCode, payload) {
+function findProfile(username) {
+  return one(
+    `SELECT id, username, is_demo
+       FROM profiles
+      WHERE username = ? COLLATE NOCASE
+      ORDER BY is_demo ASC, created_at ASC
+      LIMIT 1`,
+    username
+  );
+}
+
+function validateCreateBody(body) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    fail(400, "El cuerpo debe ser un objeto JSON.");
+  }
+  const fields = {};
+
+  if (typeof body.date !== "string" || !isCalendarDate(body.date)) {
+    fields.date = "Fecha inválida; se espera YYYY-MM-DD.";
+  }
+  if (
+    typeof body.start_time !== "string" ||
+    !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.start_time)
+  ) {
+    fields.start_time = "Hora inválida; se espera HH:mm (00:00-23:59).";
+  }
+  if (typeof body.duration_hours !== "number" || !Number.isFinite(body.duration_hours)) {
+    fields.duration_hours = "La duración debe ser un número.";
+  }
+  if (
+    typeof body.organizer_username !== "string" ||
+    body.organizer_username.trim().length === 0 ||
+    body.organizer_username.length > 80
+  ) {
+    fields.organizer_username = "Elegí un organizador válido.";
+  }
+
+  let players = [];
+  if (body.player_usernames === undefined || body.player_usernames === null) {
+    fields.player_usernames = "Enviá la lista de jugadores (puede incluir al organizador).";
+  } else if (!Array.isArray(body.player_usernames)) {
+    fields.player_usernames = "player_usernames debe ser un arreglo.";
+  } else {
+    const seen = new Set();
+    for (const value of body.player_usernames) {
+      if (typeof value !== "string" || value.trim().length === 0 || value.length > 80) {
+        fields.player_usernames = "Cada jugador debe ser un usuario válido.";
+        break;
+      }
+      const key = value.trim().toLowerCase();
+      if (seen.has(key)) {
+        fields.player_usernames = `El jugador "${value}" está repetido.`;
+        break;
+      }
+      seen.add(key);
+      players.push(value.trim());
+    }
+    if (players.length > 20) fields.player_usernames = "Demasiados jugadores en la lista.";
+  }
+
+  let boxIds = null;
+  if (body.box_ids !== undefined && body.box_ids !== null) {
+    if (!Array.isArray(body.box_ids)) {
+      fields.box_ids = "box_ids debe ser un arreglo.";
+    } else {
+      boxIds = [];
+      const seen = new Set();
+      for (const value of body.box_ids) {
+        if (typeof value !== "string" || value.length === 0 || value.length > 40) {
+          fields.box_ids = "Cada box debe ser un identificador válido.";
+          break;
+        }
+        if (seen.has(value)) {
+          fields.box_ids = `El box "${value}" está repetido.`;
+          break;
+        }
+        seen.add(value);
+        boxIds.push(value);
+      }
+      if (boxIds.length > 12) fields.box_ids = "Como máximo se pueden elegir 12 boxes.";
+    }
+  }
+
+  const paymentApproved = body.payment_approved === undefined ? false : body.payment_approved;
+  if (typeof paymentApproved !== "boolean") {
+    fields.payment_approved = "payment_approved debe ser true o false.";
+  }
+
+  let notes = null;
+  if (body.notes !== undefined && body.notes !== null) {
+    if (typeof body.notes !== "string") {
+      fields.notes = "Las notas deben ser texto.";
+    } else if (body.notes.length > 500) {
+      fields.notes = "Las notas no pueden superar 500 caracteres.";
+    } else {
+      notes = body.notes.trim() || null;
+    }
+  }
+
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return {
+    date: body.date,
+    startTime: body.start_time,
+    duration: body.duration_hours,
+    organizer: body.organizer_username.trim(),
+    players,
+    boxIds,
+    paymentApproved,
+    notes,
+  };
+}
+
+function boxConflict(boxId, slots, slotDurationMinutes) {
+  const dates = Array.from(new Set(slots.map((slot) => slot.date)));
+  const placeholders = dates.map(() => "?").join(", ");
+
+  const claimed = new Set(
+    all(
+      `SELECT date, slot_start FROM reservation_slots
+        WHERE box_id = ? AND date IN (${placeholders})`,
+      boxId,
+      ...dates
+    ).map((row) => `${row.date}|${row.slot_start}`)
+  );
+
+  const maintenance = all(
+    `SELECT m.date, m.start_time, m.end_time
+       FROM box_maintenance m
+       JOIN maintenance_boxes mb ON mb.maintenance_id = m.id
+      WHERE mb.box_id = ? AND m.date IN (${placeholders})`,
+    boxId,
+    ...dates
+  );
+
+  const reservations = all(
+    `SELECT r.date, r.end_date, r.start_time, r.end_time
+       FROM reservations r
+       JOIN reservation_boxes rb ON rb.reservation_id = r.id
+      WHERE rb.box_id = ? AND r.status <> 'cancelled'`,
+    boxId
+  );
+
+  for (const slot of slots) {
+    if (claimed.has(`${slot.date}|${slot.time}`)) return true;
+    const slotStart = dateTimeKey(slot.date, slot.time);
+    const slotEnd = slotStart + slotDurationMinutes * 60_000;
+
+    for (const window of maintenance) {
+      const windowStart = dateTimeKey(window.date, window.start_time);
+      const windowEnd = dateTimeKey(window.date, window.end_time);
+      if (windowStart < slotEnd && windowEnd > slotStart) return true;
+    }
+    for (const reservation of reservations) {
+      const reservationStart = dateTimeKey(reservation.date, reservation.start_time);
+      const reservationEnd = dateTimeKey(
+        reservation.end_date || reservation.date,
+        reservation.end_time
+      );
+      if (reservationStart < slotEnd && reservationEnd > slotStart) return true;
+    }
+  }
+  return false;
+}
+
+function prepareReservation(input) {
+  const settings = settingsRow();
+  const slotDurationMinutes = Number(settings.slot_duration_minutes);
+  if (!Number.isInteger(slotDurationMinutes) || slotDurationMinutes <= 0) {
+    throw new Error("site_settings.slot_duration_minutes inválido.");
+  }
+
+  if (!Number.isInteger(input.duration)) {
+    fail(422, "La duración debe ser un número entero de horas.", {
+      duration_hours: "La duración debe ser un número entero.",
+    });
+  }
+  if (input.duration < 1 || input.duration > 6) {
+    fail(422, "La duración debe estar entre 1 y 6 horas.", {
+      duration_hours: "Elegí entre 1 y 6 horas.",
+    });
+  }
+  const totalMinutes = input.duration * 60;
+  if (totalMinutes % slotDurationMinutes !== 0) {
+    fail(422, "La duración no se alinea con la grilla de turnos.", {
+      duration_hours: "La duración no coincide con la grilla de turnos.",
+    });
+  }
+
+  const openingMinute = minutesFromTime(settings.opening_time);
+  const closingMinute = minutesFromTime(settings.closing_time);
+  const startMinute = minutesFromTime(input.startTime);
+  if (startMinute < openingMinute || startMinute >= closingMinute) {
+    fail(422, "El horario de inicio está fuera del horario de atención.", {
+      start_time: `El horario de atención es ${settings.opening_time} a ${settings.closing_time}.`,
+    });
+  }
+  if ((startMinute - openingMinute) % slotDurationMinutes !== 0) {
+    fail(422, "El horario de inicio no cae en la grilla de turnos.", {
+      start_time: "Elegí un horario que coincida con la grilla.",
+    });
+  }
+
+  const end = shiftDateTime(input.date, input.startTime, totalMinutes);
+  if (end.date < input.date) throw new Error("El fin de la reserva quedó antes del inicio.");
+  if (end.date === input.date && minutesFromTime(end.time) > closingMinute) {
+    fail(422, "La reserva termina después del horario de cierre.", {
+      duration_hours: "Acortá la duración o elegí un horario más temprano.",
+    });
+  }
+
+  const organizer = findProfile(input.organizer);
+  if (!organizer) {
+    fail(422, `El organizador "${input.organizer}" no existe.`, {
+      organizer_username: "El organizador no existe.",
+    });
+  }
+
+  const players = [organizer.id];
+  const seen = new Set(players);
+  for (const username of input.players) {
+    const profile = findProfile(username);
+    if (!profile) {
+      fail(422, `El jugador "${username}" no existe.`, {
+        player_usernames: `El jugador "${username}" no existe.`,
+      });
+    }
+    if (!seen.has(profile.id)) {
+      seen.add(profile.id);
+      players.push(profile.id);
+    }
+  }
+  if (players.length > MAX_PLAYERS) {
+    fail(422, `La reserva admite como máximo ${MAX_PLAYERS} jugadores (incluido el organizador).`, {
+      player_usernames: `Máximo ${MAX_PLAYERS} jugadores en total.`,
+    });
+  }
+
+  const slots = [];
+  for (let index = 0; index < totalMinutes / slotDurationMinutes; index += 1) {
+    const shifted = shiftDateTime(input.date, input.startTime, index * slotDurationMinutes);
+    slots.push({ date: shifted.date, time: shifted.time });
+  }
+
+  const boxes = all(`SELECT id, side, number FROM pc_boxes ORDER BY side, number`).map((row) => ({
+    id: row.id,
+    side: row.side,
+    number: row.number,
+  }));
+
+  let boxIds;
+  if (input.boxIds) {
+    if (input.boxIds.length !== players.length) {
+      fail(422, `Elegí exactamente ${players.length} PC(s), una por jugador.`, {
+        box_ids: `Se esperaban ${players.length} PC(s).`,
+      });
+    }
+    const known = new Set(boxes.map((box) => box.id));
+    for (const boxId of input.boxIds) {
+      if (!known.has(boxId)) {
+        fail(422, `El box "${boxId}" no existe.`, { box_ids: `El box "${boxId}" no existe.` });
+      }
+    }
+    boxIds = [...input.boxIds];
+    for (const boxId of boxIds) {
+      if (boxConflict(boxId, slots, slotDurationMinutes)) {
+        fail(409, `La PC ${boxId} ya está ocupada o en mantenimiento en ese horario.`, {
+          box_ids: `La PC ${boxId} no está libre.`,
+        });
+      }
+    }
+  } else {
+    const free = boxes.filter((box) => !boxConflict(box.id, slots, slotDurationMinutes));
+    if (free.length < players.length) {
+      fail(
+        409,
+        `No hay suficientes PCs libres para ese horario (se necesitan ${players.length}, hay ${free.length}).`,
+        { box_ids: "No hay PCs libres suficientes para ese horario." }
+      );
+    }
+    boxIds = free.slice(0, players.length).map((box) => box.id);
+  }
+
+  const tier = one(`SELECT hourly_price_ars FROM pricing_tiers WHERE player_count = ?`, players.length);
+  if (!tier) {
+    fail(422, "No hay tarifa configurada para esa cantidad de jugadores.", {
+      player_usernames: "No hay tarifa para esa cantidad de jugadores.",
+    });
+  }
+  const hourlyPriceArs = Number(tier.hourly_price_ars);
+  const totalPriceArs = hourlyPriceArs * input.duration;
+
+  return {
+    ...input,
+    end,
+    slots,
+    boxIds,
+    players,
+    hourlyPriceArs,
+    totalPriceArs,
+    settings,
+  };
+}
+
+function withWriteTransaction(work) {
+  const database = getDb();
+  let open = false;
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    open = true;
+    const result = work();
+    database.exec("COMMIT");
+    open = false;
+    return result;
+  } catch (error) {
+    if (open) {
+      try {
+        database.exec("ROLLBACK");
+      } catch {
+        // ignore rollback failures
+      }
+    }
+    throw error;
+  }
+}
+
+function mapWriteError(error) {
+  if (error instanceof HttpError) throw error;
+  const kind = sqliteKind(error);
+  if (kind === "busy") fail(503, "La base está ocupada; reintentá en unos segundos.");
+  if (kind !== "unknown") fail(422, "No se pudo guardar el cambio en la reserva.");
+  throw error;
+}
+
+function createReservationRecord(body) {
+  const input = validateCreateBody(body);
+  try {
+    return withWriteTransaction(() => {
+      const prepared = prepareReservation(input);
+      const id = randomUUID();
+      const nowIso = new Date().toISOString();
+      const status = prepared.paymentApproved ? "reserved" : "pending_payment";
+      const paymentStatus = prepared.paymentApproved ? "approved" : "pending";
+
+      run(
+        `INSERT INTO reservations (
+           id, date, end_date, start_time, end_time, duration_hours, organizer_profile_id, status,
+           payment_method, payment_status, visibility, hourly_price_ars, total_price_ars,
+           extras_total_ars, final_amount_ars, payment_preference_id, confirmed_by, confirmed_at,
+           confirmation_source, proof_reference, notes, source, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cash', ?, 'public', ?, ?, 0, NULL, NULL,
+                   ?, ?, ?, NULL, ?, 'admin', ?, ?)`,
+        id,
+        prepared.date,
+        prepared.end.date,
+        prepared.startTime,
+        prepared.end.time,
+        prepared.duration,
+        prepared.players[0],
+        status,
+        paymentStatus,
+        prepared.hourlyPriceArs,
+        prepared.totalPriceArs,
+        prepared.paymentApproved ? "admin-local" : null,
+        prepared.paymentApproved ? nowIso : null,
+        prepared.paymentApproved ? "admin_manual" : null,
+        prepared.notes,
+        nowIso,
+        nowIso
+      );
+
+      for (const [position, profileId] of prepared.players.entries()) {
+        run(
+          `INSERT INTO reservation_players (reservation_id, profile_id, position) VALUES (?, ?, ?)`,
+          id,
+          profileId,
+          position
+        );
+      }
+
+      for (const [position, boxId] of prepared.boxIds.entries()) {
+        run(
+          `INSERT INTO reservation_boxes (reservation_id, box_id, position) VALUES (?, ?, ?)`,
+          id,
+          boxId,
+          position
+        );
+      }
+
+      // The claim runs last: a PK conflict aborts the whole reservation.
+      try {
+        for (const boxId of prepared.boxIds) {
+          for (const slot of prepared.slots) {
+            run(
+              `INSERT INTO reservation_slots (date, box_id, slot_start, reservation_id) VALUES (?, ?, ?, ?)`,
+              slot.date,
+              boxId,
+              slot.time,
+              id
+            );
+          }
+        }
+      } catch (error) {
+        if (isSlotConflict(error)) {
+          fail(409, "Otra reserva acaba de tomar una de las PCs elegidas. Reintentá con otro horario o PC.", {
+            box_ids: "Conflicto de disponibilidad.",
+          });
+        }
+        throw error;
+      }
+
+      return reservationById(id);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+}
+
+function approveReservationPayment(id, body) {
+  const fields = {};
+  let proofReference = null;
+  if (body.proof_reference !== undefined && body.proof_reference !== null) {
+    if (typeof body.proof_reference !== "string") {
+      fields.proof_reference = "La referencia debe ser texto.";
+    } else if (body.proof_reference.length > 200) {
+      fields.proof_reference = "La referencia no puede superar 200 caracteres.";
+    } else {
+      proofReference = body.proof_reference.trim() || null;
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  if (current.payment_status === "approved") return current;
+
+  const nowIso = new Date().toISOString();
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE reservations
+            SET payment_status = 'approved',
+                status = CASE WHEN status = 'pending_payment' THEN 'reserved' ELSE status END,
+                confirmed_by = 'admin-local',
+                confirmed_at = ?,
+                confirmation_source = 'admin_manual',
+                proof_reference = COALESCE(?, proof_reference),
+                updated_at = ?
+          WHERE id = ?`,
+        nowIso,
+        proofReference,
+        nowIso,
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  const updated = reservationById(id);
+  if (!updated) throw new Error(`La reserva ${id} desapareció después de aprobar el pago.`);
+  return updated;
+}
+
+function completeReservation(id) {
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  if (current.status !== "reserved" && current.status !== "occupied") {
+    fail(
+      422,
+      `Solo se puede finalizar una reserva reservada o en curso (estado actual: ${current.status}).`,
+      { status: "Estado no permitido para finalizar." }
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    withWriteTransaction(() => {
+      run(`UPDATE reservations SET status = 'completed', updated_at = ? WHERE id = ?`, nowIso, id);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  const updated = reservationById(id);
+  if (!updated) throw new Error(`La reserva ${id} desapareció después de finalizarla.`);
+  return updated;
+}
+
+function sendJson(response, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload, null, 2);
   response.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Content-Length": Buffer.byteLength(body),
+    ...extraHeaders,
   });
   response.end(body);
 }
 
-const server = createServer((request, response) => {
-  try {
-    const url = new URL(request.url ?? "/", `http://${HOST}:${PORT}`);
-    if (request.method !== "GET") {
-      sendJson(response, 405, { error: "Solo se permiten solicitudes GET (API de solo lectura)." });
-      return;
-    }
-    if (url.pathname === "/api/overview") {
-      const date = url.searchParams.get("date") ?? todayISO();
-      if (!isDate(date)) {
-        sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+function readJsonBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      callback(value);
+    };
+
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        finish(reject, new HttpError(413, "El cuerpo de la solicitud es demasiado grande."));
+        request.destroy();
         return;
       }
-      sendJson(response, 200, overview(date));
-      return;
-    }
-    if (url.pathname === "/api/closures") {
-      const month = url.searchParams.get("month");
-      const from = url.searchParams.get("from");
-      const to = url.searchParams.get("to");
-      if (month !== null) {
-        if (!isMonth(month)) {
-          sendJson(response, 400, { error: "Parametro month invalido; se espera YYYY-MM." });
+      chunks.push(chunk);
+    });
+    request.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (raw.length === 0) {
+        finish(resolve, {});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          finish(reject, new HttpError(400, "El cuerpo debe ser un objeto JSON."));
           return;
         }
-        const range = monthRange(month);
-        sendJson(response, 200, closures({ from: range.from, to: range.to, month }));
-        return;
+        finish(resolve, parsed);
+      } catch {
+        finish(reject, new HttpError(400, "JSON inválido."));
       }
-      if (from === null || to === null) {
-        sendJson(response, 400, { error: "Envia month=YYYY-MM o from/to=YYYY-MM-DD." });
-        return;
-      }
-      if (!isDate(from) || !isDate(to)) {
-        sendJson(response, 400, { error: "Parametros from/to invalidos; se espera YYYY-MM-DD." });
-        return;
-      }
-      if (from > to) {
-        sendJson(response, 400, { error: "from no puede ser mayor que to." });
-        return;
-      }
-      sendJson(response, 200, closures({ from, to, month: null }));
+    });
+    request.on("error", (error) => finish(reject, error));
+  });
+}
+
+function handleGet(url, response) {
+  if (url.pathname === "/api/overview") {
+    const date = url.searchParams.get("date") ?? todayISO();
+    if (!isDate(date)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
       return;
     }
-    if (url.pathname === "/api/content") {
-      const includeDemo = url.searchParams.get("includeDemo") === "1";
-      sendJson(response, 200, content(includeDemo));
-      return;
-    }
-    const handler = ROUTES[url.pathname];
-    if (!handler) {
-      sendJson(response, 404, { error: `Ruta desconocida: ${url.pathname}` });
-      return;
-    }
-    const date = url.searchParams.get("date");
-    if (url.pathname === "/api/reservations" || url.pathname === "/api/boxes") {
-      if (date !== null && !isDate(date)) {
-        sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
-        return;
-      }
-    }
-    sendJson(response, 200, handler({ date: date ?? undefined }));
-  } catch (error) {
-    sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    sendJson(response, 200, overview(date));
+    return;
   }
+  if (url.pathname === "/api/closures") {
+    const month = url.searchParams.get("month");
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    if (month !== null) {
+      if (!isMonth(month)) {
+        sendJson(response, 400, { error: "Parametro month invalido; se espera YYYY-MM." });
+        return;
+      }
+      const range = monthRange(month);
+      sendJson(response, 200, closures({ from: range.from, to: range.to, month }));
+      return;
+    }
+    if (from === null || to === null) {
+      sendJson(response, 400, { error: "Envia month=YYYY-MM o from/to=YYYY-MM-DD." });
+      return;
+    }
+    if (!isDate(from) || !isDate(to)) {
+      sendJson(response, 400, { error: "Parametros from/to invalidos; se espera YYYY-MM-DD." });
+      return;
+    }
+    if (from > to) {
+      sendJson(response, 400, { error: "from no puede ser mayor que to." });
+      return;
+    }
+    sendJson(response, 200, closures({ from, to, month: null }));
+    return;
+  }
+  if (url.pathname === "/api/content") {
+    const includeDemo = url.searchParams.get("includeDemo") === "1";
+    sendJson(response, 200, content(includeDemo));
+    return;
+  }
+
+  const handler = ROUTES[url.pathname];
+  if (!handler) {
+    sendJson(response, 404, { error: `Ruta desconocida: ${url.pathname}` });
+    return;
+  }
+  const date = url.searchParams.get("date");
+  if (url.pathname === "/api/reservations" || url.pathname === "/api/boxes") {
+    if (date !== null && !isDate(date)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+      return;
+    }
+  }
+  sendJson(response, 200, handler({ date: date ?? undefined }));
+}
+
+async function handlePost(request, url, response) {
+  const body = await readJsonBody(request);
+  const pathname = url.pathname;
+
+  if (pathname === "/api/reservations") {
+    sendJson(response, 201, createReservationRecord(body));
+    return;
+  }
+
+  const match = /^\/api\/reservations\/([^/]+)\/(approve-payment|complete)$/.exec(pathname);
+  if (match) {
+    let id;
+    try {
+      id = decodeURIComponent(match[1]);
+    } catch {
+      fail(400, "Identificador de reserva inválido.");
+    }
+    if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
+    if (match[2] === "approve-payment") {
+      sendJson(response, 200, approveReservationPayment(id, body));
+      return;
+    }
+    sendJson(response, 200, completeReservation(id));
+    return;
+  }
+
+  fail(404, `Ruta desconocida: ${pathname}`);
+}
+
+async function handleRequest(request, response) {
+  const url = new URL(request.url ?? "/", `http://${HOST}:${PORT}`);
+  if (request.method === "GET") {
+    handleGet(url, response);
+    return;
+  }
+  if (request.method === "POST") {
+    await handlePost(request, url, response);
+    return;
+  }
+  sendJson(response, 405, { error: "Método no permitido; se aceptan GET y POST." }, { Allow: "GET, POST" });
+}
+
+const server = createServer((request, response) => {
+  handleRequest(request, response).catch((error) => {
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    if (error instanceof HttpError) {
+      sendJson(response, error.status, {
+        error: error.message,
+        ...(error.fields ? { fields: error.fields } : {}),
+      });
+      return;
+    }
+    if (sqliteKind(error) === "busy") {
+      sendJson(response, 503, { error: "La base está ocupada; reintentá en unos segundos." });
+      return;
+    }
+    console.error(error);
+    sendJson(response, 500, { error: errorMessage(error) });
+  });
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`NAC admin API (solo lectura) en http://${HOST}:${PORT}`);
+  console.log(`NAC admin API (lecturas + escrituras locales) en http://${HOST}:${PORT}`);
   console.log(`Base: ${DB_PATH}`);
+  console.log("WAL activo · busy_timeout 5000 ms · escrituras con BEGIN IMMEDIATE");
 });
 
 for (const signal of ["SIGINT", "SIGTERM"]) {

@@ -1,9 +1,15 @@
-import { Fragment, useState } from "react";
-import { fetchReservations } from "../api";
+import { Fragment, useEffect, useState } from "react";
+import {
+  ApiError,
+  approveReservationPayment,
+  completeReservation,
+  fetchReservations,
+} from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Modal } from "../components/Modal";
 import { Panel } from "../components/Panel";
+import { ReservationForm } from "../components/ReservationForm";
 import { PaymentBadge, StatusBadge } from "../components/StatusBadge";
 import { money, shortDate } from "../format";
 import { useApi } from "../useApi";
@@ -20,6 +26,12 @@ function paymentMethodLabel(method: string | null): string {
   return PAYMENT_METHOD_LABELS[method] ?? method;
 }
 
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
 function ReservationDetail({ row }: { row: ReservationRow }) {
   return (
     <Fragment>
@@ -34,6 +46,14 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
             {row.start_time} - {row.end_time} ({row.duration_hours} h)
           </dd>
         </div>
+        {row.end_date && row.end_date !== row.date ? (
+          <div className="detail-cell">
+            <dt>Fin</dt>
+            <dd>
+              {shortDate(row.end_date)} {row.end_time}
+            </dd>
+          </div>
+        ) : null}
         <div className="detail-cell">
           <dt>Organizador</dt>
           <dd>
@@ -65,6 +85,21 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
           <dt>Total</dt>
           <dd className="detail-amount">{money(row.total_price_ars)}</dd>
         </div>
+        {row.confirmed_at ? (
+          <div className="detail-cell detail-cell--wide">
+            <dt>Confirmación</dt>
+            <dd>
+              {row.confirmation_source ?? "manual"} · {row.confirmed_by ?? "-"} ·{" "}
+              {row.confirmed_at}
+            </dd>
+          </div>
+        ) : null}
+        {row.proof_reference ? (
+          <div className="detail-cell detail-cell--wide">
+            <dt>Comprobante</dt>
+            <dd>{row.proof_reference}</dd>
+          </div>
+        ) : null}
         {row.notes ? (
           <div className="detail-cell detail-cell--wide">
             <dt>Notas</dt>
@@ -73,18 +108,143 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
         ) : null}
       </dl>
       <p className="panel__note">
-        Detalle de solo lectura. No se modifica el estado de la reserva ni del pago desde este
-        panel local.
+        Las acciones de pago y cierre escriben en la SQLite local compartida con el sitio.
       </p>
     </Fragment>
   );
 }
 
+function ReservationDetailModal({
+  row,
+  onClose,
+  onChanged,
+}: {
+  row: ReservationRow;
+  onClose: () => void;
+  onChanged: (row: ReservationRow) => void;
+}) {
+  const [current, setCurrent] = useState(row);
+  const [proof, setProof] = useState("");
+  const [busy, setBusy] = useState<"approve" | "complete" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const approved = current.payment_status === "approved";
+  const canComplete = current.status === "reserved" || current.status === "occupied";
+
+  async function run(action: "approve" | "complete") {
+    setBusy(action);
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated =
+        action === "approve"
+          ? await approveReservationPayment(current.id, proof.trim() || null)
+          : await completeReservation(current.id);
+      setCurrent(updated);
+      onChanged(updated);
+      setSuccess(
+        action === "approve"
+          ? "Pago aprobado. La reserva quedó reservada."
+          : "Reserva finalizada."
+      );
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Modal
+      title="Detalle de reserva"
+      subtitle={
+        shortDate(current.date) + " · " + current.start_time + " - " + current.end_time
+      }
+      onClose={onClose}
+      footer={
+        <div className="modal__actions">
+          {error ? (
+            <span className="modal__hint modal__hint--error">{error}</span>
+          ) : success ? (
+            <span className="modal__hint modal__hint--ok">{success}</span>
+          ) : (
+            <span className="modal__hint">Escrituras locales · SQLite</span>
+          )}
+          {!approved ? (
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={busy !== null}
+              onClick={() => run("approve")}
+            >
+              {busy === "approve" ? "Aprobando..." : "Se aprobó el pago"}
+            </button>
+          ) : (
+            <button type="button" className="button" disabled>
+              Pago aprobado
+            </button>
+          )}
+          <button
+            type="button"
+            className="button"
+            disabled={!approved || !canComplete || busy !== null}
+            onClick={() => run("complete")}
+          >
+            {busy === "complete" ? "Finalizando..." : "Finalizar"}
+          </button>
+          <button type="button" className="button" onClick={onClose}>
+            Cerrar
+          </button>
+        </div>
+      }
+    >
+      <ReservationDetail row={current} />
+      {!approved ? (
+        <label className="form-field form-field--compact">
+          <span className="form-field__label">Referencia del comprobante (opcional)</span>
+          <input
+            value={proof}
+            maxLength={200}
+            placeholder="Ej. transferencia 1234"
+            onChange={(event) => setProof(event.target.value)}
+          />
+        </label>
+      ) : null}
+    </Modal>
+  );
+}
 export function Reservations({ date }: { date: string }) {
-  const { data, loading, error } = useApi(() => fetchReservations(date), [date]);
+  const [refreshToken, setRefreshToken] = useState(0);
+  const { data, loading, error } = useApi(() => fetchReservations(date), [date, refreshToken]);
   const [selected, setSelected] = useState<ReservationRow | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const rows = data ?? [];
+
+  useEffect(() => {
+    setNotice(null);
+  }, [date]);
+
+  function refresh() {
+    setRefreshToken((token) => token + 1);
+  }
+
+  function handleChanged(updated: ReservationRow) {
+    setSelected(updated);
+    refresh();
+  }
+
+  function handleCreated(created: ReservationRow) {
+    setNewOpen(false);
+    setSelected(created);
+    refresh();
+    setNotice(
+      created.date === date
+        ? `Reserva creada: ${shortDate(created.date)} ${created.start_time} - ${created.end_time}.`
+        : `Reserva creada para ${shortDate(created.date)} ${created.start_time} - ${created.end_time}. Cambiá la fecha para verla en la lista.`
+    );
+  }
 
   return (
     <Fragment>
@@ -105,12 +265,13 @@ export function Reservations({ date }: { date: string }) {
           </button>
         }
       >
+        {notice ? <div className="callout callout--success">{notice}</div> : null}
         <FetchState loading={loading} error={error} />
         {!loading && !error ? (
           rows.length === 0 ? (
             <EmptyState
               title="No hay reservas para esta fecha"
-              hint="Prueba con otro día o registra reservas en el sitio público."
+              hint="Probá con otro día o creá una reserva local con el botón de arriba."
             />
           ) : (
             <div className="table-wrap">
@@ -177,48 +338,20 @@ export function Reservations({ date }: { date: string }) {
           )
         ) : null}
       </Panel>
-
       {selected ? (
-        <Modal
-          title="Detalle de reserva"
-          subtitle={
-            shortDate(selected.date) + " · " + selected.start_time + " - " + selected.end_time
-          }
+        <ReservationDetailModal
+          row={selected}
           onClose={() => setSelected(null)}
-          footer={
-            <div className="modal__actions">
-              <span className="modal__hint">Próxima tanda: requiere API de escritura</span>
-              <button type="button" className="button" disabled aria-disabled="true">
-                Se aprobó el pago
-              </button>
-            </div>
-          }
-        >
-          <ReservationDetail row={selected} />
-        </Modal>
+          onChanged={handleChanged}
+        />
       ) : null}
 
       {newOpen ? (
-        <Modal
-          title="Nueva reserva local"
-          subtitle="Próxima tanda (requiere API de escritura)"
+        <ReservationForm
+          date={date}
           onClose={() => setNewOpen(false)}
-        >
-          <div className="placeholder">
-            <span className="chip chip--accent">Próximamente</span>
-            <h3 className="placeholder__title">Crear reservas desde el panel</h3>
-            <p className="placeholder__text">
-              La creación de reservas necesita la API de escritura autenticada del admin
-              completo. Este shell es de solo lectura y no envía formularios ni escribe en la
-              base.
-            </p>
-            <ul className="placeholder__list">
-              <li>Selección de fecha, franja y PCs disponibles.</li>
-              <li>Jugadores y organizador con perfil real.</li>
-              <li>Cálculo del total y estado de pago.</li>
-            </ul>
-          </div>
-        </Modal>
+          onCreated={handleCreated}
+        />
       ) : null}
     </Fragment>
   );

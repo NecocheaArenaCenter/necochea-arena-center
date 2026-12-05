@@ -6,6 +6,7 @@ import type {
   GamesPayload,
   HealthPayload,
   Overview,
+  PricingTier,
   Profile,
   ReservationRow,
   SiteSettings,
@@ -59,6 +60,7 @@ export const fetchReservations = (date: string) =>
   get<ReservationRow[]>(`/api/reservations?date=${date}`);
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
 export const fetchGames = () => get<GamesPayload>("/api/games");
+export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
 export const fetchSettings = () => get<SiteSettings>("/api/settings");
 export const fetchContent = (includeDemo = false) =>

@@ -55,7 +55,7 @@ npm run build
 
 Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se publica.
 
-## Endpoints GET (sin cambios)
+## Endpoints GET
 
 | Ruta | Contenido |
 |---|---|
@@ -64,6 +64,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
+| `/api/pricing` | Tarifas por cantidad de jugadores (`pricing_tiers`, solo lectura) |
 | `/api/profiles` | Perfiles con rol y flag demo (incluye PII: es local) |
 | `/api/settings` | `site_settings` (horarios, duración de turno, `transfer_alias`) |
 | `/api/content?includeDemo=1` | Catálogo + tarifas + top 5 favoritos + settings + contacto |
@@ -92,7 +93,8 @@ Content-Type: application/json
   "start_time": "18:00",
   "duration_hours": 2,
   "organizer_username": "ana",
-  "player_usernames": ["jose", "luis"],
+  "player_usernames": ["ana", "jose", "luis"],
+  "team_size": 3,
   "box_ids": ["A1", "A2", "A3"],
   "payment_approved": false,
   "notes": "Reserva tomada por teléfono"
@@ -111,6 +113,9 @@ Reglas principales:
 - Las reservas que cruzan medianoche se permiten desde el admin: se guarda `end_date` y se escriben
   slots en ambos días calendario.
 - Jugadores: 1-6 en total, sin repetir; se aceptan perfiles registrados y demo.
+- `team_size` es opcional: si se envía, debe ser un entero 1-6 y coincidir con la cantidad de
+  jugadores resueltos (incluido el organizador). Si no coincide, la API responde `422` con
+  `fields.team_size` y `fields.player_usernames`.
 - Disponibilidad: se validan mantenimiento, reservas no canceladas y slots ya tomados, para todo el
   intervalo. Sin PCs libres suficientes o con una PC ocupada -> `409`.
 - Precio: se busca `pricing_tiers.hourly_price_ars` por cantidad de jugadores, se guarda el snapshot
@@ -163,8 +168,10 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
 ## Pantallas
 
 - **Reservas:** bandeja diaria con detalle, botón **"Se aprobó el pago"**, **"Finalizar"** y el
-  modal **"+ Nueva reserva"** con organizador, jugadores, fecha/hora/duración, PCs (automáticas u
-  opcionales), pago aprobado y notas. Después de cada escritura se refresca la lista.
+  modal **"+ Nueva reserva"** con **tamaño de equipo (1-6)**, celdas de autocompletado para el
+  organizador y cada jugador (perfiles reales y demo, sin repetir), resumen de tarifa por hora y
+  total estimado, fecha/hora/duración, PCs (automáticas u opcionales), pago aprobado y notas.
+  Después de cada escritura se refresca la lista.
 - **Dashboard / PCs / Juegos / Contenido web / Usuarios / Cierres:** sin cambios funcionales.
 
 ## Límites

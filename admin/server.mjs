@@ -435,6 +435,12 @@ const ROUTES = {
   "/api/reservations": (params) => reservationRows(params.date ?? todayISO()),
   "/api/boxes": (params) => boxRows(params.date ?? todayISO()),
   "/api/games": () => games(),
+  "/api/pricing": () =>
+    all(
+      `SELECT player_count, label, hourly_price_ars, is_featured
+         FROM pricing_tiers
+        ORDER BY player_count`
+    ),
   "/api/profiles": () =>
     all(
       `SELECT id, username, full_name, phone, role, is_demo, created_at
@@ -492,6 +498,20 @@ function validateCreateBody(body) {
     body.organizer_username.length > 80
   ) {
     fields.organizer_username = "Elegí un organizador válido.";
+  }
+
+  let teamSize = null;
+  if (body.team_size !== undefined && body.team_size !== null) {
+    if (
+      typeof body.team_size !== "number" ||
+      !Number.isInteger(body.team_size) ||
+      body.team_size < 1 ||
+      body.team_size > MAX_PLAYERS
+    ) {
+      fields.team_size = `El tamaño del equipo debe ser un entero entre 1 y ${MAX_PLAYERS}.`;
+    } else {
+      teamSize = body.team_size;
+    }
   }
 
   let players = [];
@@ -563,6 +583,7 @@ function validateCreateBody(body) {
     duration: body.duration_hours,
     organizer: body.organizer_username.trim(),
     players,
+    teamSize,
     boxIds,
     paymentApproved,
     notes,
@@ -692,6 +713,21 @@ function prepareReservation(input) {
     fail(422, `La reserva admite como máximo ${MAX_PLAYERS} jugadores (incluido el organizador).`, {
       player_usernames: `Máximo ${MAX_PLAYERS} jugadores en total.`,
     });
+  }
+
+  if (
+    input.teamSize !== null &&
+    input.teamSize !== undefined &&
+    players.length !== input.teamSize
+  ) {
+    fail(
+      422,
+      `El equipo declarado tiene ${input.teamSize} jugador(es) pero se enviaron ${players.length}.`,
+      {
+        player_usernames: `Se esperaban ${input.teamSize} jugadores en total (incluido el organizador).`,
+        team_size: "El tamaño del equipo no coincide con la cantidad de jugadores.",
+      }
+    );
   }
 
   const slots = [];

@@ -209,6 +209,7 @@ export interface CreateReservationPayload {
   duration_hours: number;
   organizer_username: string;
   player_usernames: string[];
+  team_size?: number;
   box_ids?: string[];
   payment_approved: boolean;
   notes?: string | null;

@@ -94,6 +94,12 @@ export const approveReservationPayment = (id: string, proofReference?: string | 
 export const completeReservation = (id: string) =>
   post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/complete`, {});
 
+export const cancelReservation = (id: string, reason?: string | null) =>
+  post<ReservationRow>(
+    `/api/reservations/${encodeURIComponent(id)}/cancel`,
+    reason ? { reason } : {}
+  );
+
 export const createPlatform = (payload: PlatformInput) =>
   post<Platform>("/api/platforms", payload);
 export const updatePlatform = (id: string, payload: Partial<PlatformInput>) =>

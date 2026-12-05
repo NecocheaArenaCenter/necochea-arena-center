@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import {
   ApiError,
   approveReservationPayment,
+  cancelReservation,
   completeReservation,
   fetchReservations,
 } from "../api";
@@ -125,14 +126,17 @@ function ReservationDetailModal({
 }) {
   const [current, setCurrent] = useState(row);
   const [proof, setProof] = useState("");
-  const [busy, setBusy] = useState<"approve" | "complete" | null>(null);
+  const [busy, setBusy] = useState<"approve" | "complete" | "cancel" | null>(null);
+  const [reason, setReason] = useState("");
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const approved = current.payment_status === "approved";
   const canComplete = current.status === "reserved" || current.status === "occupied";
+  const canCancel = current.status !== "cancelled" && current.status !== "completed";
 
-  async function run(action: "approve" | "complete") {
+  async function run(action: "approve" | "complete" | "cancel") {
     setBusy(action);
     setError(null);
     setSuccess(null);
@@ -140,13 +144,18 @@ function ReservationDetailModal({
       const updated =
         action === "approve"
           ? await approveReservationPayment(current.id, proof.trim() || null)
-          : await completeReservation(current.id);
+          : action === "cancel"
+            ? await cancelReservation(current.id, reason.trim() || null)
+            : await completeReservation(current.id);
       setCurrent(updated);
       onChanged(updated);
+      setConfirmingCancel(false);
       setSuccess(
         action === "approve"
           ? "Pago aprobado. La reserva quedó reservada."
-          : "Reserva finalizada."
+          : action === "cancel"
+            ? "Reserva cancelada (soft cancel): se conserva el historial y se liberaron las PCs."
+            : "Reserva finalizada."
       );
     } catch (caught) {
       setError(describeError(caught));
@@ -193,6 +202,20 @@ function ReservationDetailModal({
           >
             {busy === "complete" ? "Finalizando..." : "Finalizar"}
           </button>
+          {canCancel && !confirmingCancel ? (
+            <button
+              type="button"
+              className="button button--danger"
+              disabled={busy !== null}
+              onClick={() => {
+                setError(null);
+                setSuccess(null);
+                setConfirmingCancel(true);
+              }}
+            >
+              Cancelar reserva
+            </button>
+          ) : null}
           <button type="button" className="button" onClick={onClose}>
             Cerrar
           </button>
@@ -200,6 +223,41 @@ function ReservationDetailModal({
       }
     >
       <ReservationDetail row={current} />
+      {confirmingCancel ? (
+        <div className="callout callout--error cancel-confirm">
+          <p className="panel__note">
+            <strong>Cancelación suave (soft cancel).</strong> La reserva queda cancelada, se
+            conserva el historial y la auditoría, y se liberan las PCs. No se cuenta en Cierres.
+          </p>
+          <label className="form-field form-field--compact">
+            <span className="form-field__label">Motivo (opcional)</span>
+            <input
+              value={reason}
+              maxLength={500}
+              placeholder="Ej. el cliente avisó que no viene"
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </label>
+          <div className="modal__actions">
+            <button
+              type="button"
+              className="button button--danger"
+              disabled={busy !== null}
+              onClick={() => run("cancel")}
+            >
+              {busy === "cancel" ? "Cancelando..." : "Confirmar cancelación"}
+            </button>
+            <button
+              type="button"
+              className="button"
+              disabled={busy !== null}
+              onClick={() => setConfirmingCancel(false)}
+            >
+              Volver
+            </button>
+          </div>
+        </div>
+      ) : null}
       {!approved ? (
         <label className="form-field form-field--compact">
           <span className="form-field__label">Referencia del comprobante (opcional)</span>

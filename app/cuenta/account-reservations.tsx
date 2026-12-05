@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import {
-  confirmAttendanceAction,
+  setAttendanceAction,
   type AttendanceState,
 } from "@/app/cuenta/reservas/actions";
 import type { UserReservation } from "@/lib/db/queries";
@@ -49,21 +49,46 @@ function formatEndDate(reservation: UserReservation) {
 
 const attendanceInitialState: AttendanceState = {};
 
-function AttendanceButton({ reservationId }: { reservationId: string }) {
+// The same button confirms and un-confirms: tapping "Confirmado" returns the
+// row to "Confirmo que voy". It is only rendered for the viewer's own row.
+function AttendanceToggle({
+  reservationId,
+  status,
+}: {
+  reservationId: string;
+  status: "pending" | "confirmed";
+}) {
   const [state, formAction, pending] = useActionState(
-    confirmAttendanceAction,
+    setAttendanceAction,
     attendanceInitialState
   );
+  const isConfirmed = status === "confirmed";
+  const nextState = isConfirmed ? "pending" : "confirmed";
+  const label = pending
+    ? "Guardando..."
+    : isConfirmed
+      ? "Confirmado \u2713"
+      : "Confirmo que voy";
+  const hint = isConfirmed
+    ? "Tocá para volver a pendiente"
+    : "Tocá para confirmar tu asistencia";
 
   return (
     <form action={formAction} className="attendance-form">
       <input type="hidden" name="reservationId" value={reservationId} />
+      <input type="hidden" name="state" value={nextState} />
       <button
-        className="attendance-button attendance-button--active"
+        className={
+          "attendance-button " +
+          (isConfirmed ? "attendance-button--confirmed" : "attendance-button--active")
+        }
         type="submit"
         disabled={pending}
+        title={hint}
+        aria-label={hint}
+        aria-pressed={isConfirmed}
       >
-        {pending ? "Confirmando..." : "Confirmo que voy"}
+        {label}
       </button>
       {state.error && (
         <span className="attendance-error" role="alert">{state.error}</span>
@@ -156,8 +181,7 @@ export default function AccountReservations({
                       const isSelf = !player.isGuest && player.profileId === profileId;
                       const canSeeStatus =
                         reservation.viewerRole === "organizer" || isSelf;
-                      const canConfirm =
-                        isSelf && !player.isOrganizer && player.attendanceStatus === "pending";
+                      const canToggle = isSelf && !player.isOrganizer && !player.isGuest;
                       const playerKey = player.profileId ?? ("guest-" + player.position);
 
                       return (
@@ -173,10 +197,20 @@ export default function AccountReservations({
                           </span>
                           {player.isGuest ? null : canSeeStatus ? (
                             <span className="reservation-player__attendance">
-                              <span className={"attendance-pill attendance-pill--" + player.attendanceStatus}>
-                                {player.attendanceStatus === "confirmed" ? "Confirmado" : "Pendiente"}
-                              </span>
-                              {canConfirm && <AttendanceButton reservationId={reservation.id} />}
+                              {canToggle ? (
+                                <AttendanceToggle
+                                  reservationId={reservation.id}
+                                  status={player.attendanceStatus}
+                                />
+                              ) : (
+                                <span className={"attendance-pill attendance-pill--" + player.attendanceStatus}>
+                                  {player.attendanceStatus === "confirmed"
+                                    ? player.isOrganizer
+                                      ? "Confirmado (organizador)"
+                                      : "Confirmado"
+                                    : "Pendiente"}
+                                </span>
+                              )}
                             </span>
                           ) : null}
                         </li>
@@ -196,8 +230,9 @@ export default function AccountReservations({
       )}
 
       <p className="reservations-note">
-        Solo podés confirmar tu propia asistencia. El organizador figura confirmado
-        automáticamente y los invitados sin cuenta no tienen asistencia.
+        Solo podés cambiar tu propia asistencia: tocá &ldquo;Confirmado&rdquo; para volver a
+        pendiente. El organizador figura confirmado automáticamente y los invitados sin cuenta
+        no tienen asistencia.
       </p>
     </section>
   );

@@ -2105,6 +2105,64 @@ function completeReservation(id) {
   return updated;
 }
 
+function cancelReservation(id, body = {}) {
+  const fields = {};
+  let reason = null;
+  if (body.reason !== undefined && body.reason !== null) {
+    if (typeof body.reason !== "string") {
+      fields.reason = "El motivo debe ser texto.";
+    } else if (body.reason.length > 500) {
+      fields.reason = "El motivo no puede superar 500 caracteres.";
+    } else {
+      reason = body.reason.trim() || null;
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  // Idempotent: a second cancel returns the same cancelled reservation and does
+  // not write another audit event.
+  if (current.status === "cancelled") return current;
+  if (current.status === "completed") {
+    fail(422, "Una reserva completada no se puede cancelar.", {
+      status: "Estado no permitido para cancelar.",
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    withWriteTransaction(() => {
+      const update = run(
+        `UPDATE reservations
+            SET status = 'cancelled', updated_at = ?
+          WHERE id = ? AND status <> 'cancelled'`,
+        nowIso,
+        id
+      );
+      if (update.changes === 0) return;
+      // Soft cancel: the reservation row (and its players/boxes) stays as
+      // history, but the slot claims are released so the PCs become available.
+      run(`DELETE FROM reservation_slots WHERE reservation_id = ?`, id);
+      run(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.cancelled', 'admin-local', 'admin', ?, ?, NULL)`,
+        randomUUID(),
+        id,
+        reason ?? "Cancelación administrativa (soft cancel).",
+        nowIso
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  const updated = reservationById(id);
+  if (!updated) throw new Error(`La reserva ${id} desapareció después de cancelarla.`);
+  return updated;
+}
+
 function sendJson(response, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload, null, 2);
   response.writeHead(statusCode, {
@@ -2257,7 +2315,7 @@ async function handlePost(request, url, response) {
     return;
   }
 
-  const match = /^\/api\/reservations\/([^/]+)\/(approve-payment|complete)$/.exec(pathname);
+  const match = /^\/api\/reservations\/([^/]+)\/(approve-payment|complete|cancel)$/.exec(pathname);
   if (match) {
     let id;
     try {
@@ -2268,6 +2326,10 @@ async function handlePost(request, url, response) {
     if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
     if (match[2] === "approve-payment") {
       sendJson(response, 200, approveReservationPayment(id, body));
+      return;
+    }
+    if (match[2] === "cancel") {
+      sendJson(response, 200, cancelReservation(id, body));
       return;
     }
     sendJson(response, 200, completeReservation(id));
@@ -2421,6 +2483,7 @@ if (!process.env.VITEST) {
 
 export {
   createReservationRecord,
+  cancelReservation,
   createPlatformRecord,
   updatePlatformRecord,
   createGameRecord,

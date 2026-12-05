@@ -1,8 +1,12 @@
-﻿"use server";
+"use server";
 
 import { revalidatePath } from "next/cache";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { getDatabase } from "@/lib/db/client";
+import {
+  setPlayerAttendance,
+  type AttendanceToggleState,
+} from "@/lib/reservations/attendance";
 
 export type AttendanceState = {
   ok?: boolean;
@@ -15,16 +19,22 @@ function getText(formData: FormData, key: string) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-// A player can only confirm their own row. The organizer (position 0) is
-// auto-confirmed and cannot be changed; guests have no account and therefore no
-// attendance row to confirm. "Decline" is intentionally never offered.
-export async function confirmAttendanceAction(
+function parseAttendanceState(value: string): AttendanceToggleState | null {
+  if (value === "pending" || value === "confirmed") return value;
+  return null;
+}
+
+// A player can only change their own registered row. The organizer (position 0)
+// is auto-confirmed and cannot be changed; guests have no account and therefore
+// no attendance row. There is no time cutoff: confirming again returns the row
+// to "pending". "Decline" is intentionally never offered.
+export async function setAttendanceAction(
   _previousState: AttendanceState,
   formData: FormData
 ): Promise<AttendanceState> {
   const profile = await getCurrentProfile();
   if (!profile) {
-    return { error: "Tu sesión venció. Volvé a iniciar sesión para confirmar." };
+    return { error: "Tu sesión venció. Volvé a iniciar sesión para cambiar tu asistencia." };
   }
 
   const reservationId = getText(formData, "reservationId");
@@ -32,41 +42,45 @@ export async function confirmAttendanceAction(
     return { error: "La reserva indicada no es válida." };
   }
 
+  const state = parseAttendanceState(getText(formData, "state"));
+  if (!state) {
+    return { error: "El estado de asistencia no es válido." };
+  }
+
   try {
-    const database = getDatabase();
-    const result = await database.execute({
-      sql: `SELECT rp.position, r.organizer_profile_id
-            FROM reservation_players rp
-            JOIN reservations r ON r.id = rp.reservation_id
-            WHERE rp.reservation_id = ? AND rp.profile_id = ?
-            LIMIT 1`,
-      args: [reservationId, profile.id],
+    const result = await setPlayerAttendance(getDatabase(), {
+      reservationId,
+      profileId: profile.id,
+      state,
     });
-    const row = result.rows[0];
-    if (!row) {
+
+    if (result.status === "not_participant") {
       return { error: "No participás de esta reserva." };
     }
-
-    const position = typeof row.position === "number" ? row.position : Number(row.position);
-    const organizerProfileId =
-      typeof row.organizer_profile_id === "string" ? row.organizer_profile_id : "";
-    if (organizerProfileId === profile.id || position === 0) {
-      return { success: "El organizador ya figura como confirmado." };
+    if (result.status === "organizer") {
+      return { success: "El organizador figura confirmado automáticamente." };
     }
-
-    await database.execute({
-      sql: `UPDATE reservation_players
-            SET attendance_status = 'confirmed', attendance_responded_at = ?
-            WHERE reservation_id = ? AND profile_id = ? AND attendance_status <> 'confirmed'`,
-      args: [new Date().toISOString(), reservationId, profile.id],
-    });
   } catch (error) {
-    console.error("Could not confirm NAC reservation attendance.", error);
-    return { error: "No se pudo confirmar tu asistencia. Volvé a intentarlo." };
+    console.error("Could not update NAC reservation attendance.", error);
+    return { error: "No se pudo guardar tu asistencia. Volvé a intentarlo." };
   }
 
   revalidatePath("/");
   revalidatePath("/cuenta");
   revalidatePath("/cuenta/reservas");
-  return { ok: true, success: "Asistencia confirmada." };
+  return {
+    ok: true,
+    success:
+      state === "confirmed" ? "Asistencia confirmada." : "Asistencia marcada como pendiente.",
+  };
+}
+
+// Backwards-compatible alias for the previous confirm-only action. It forces
+// the confirmed state and delegates to the toggle so both callers share rules.
+export async function confirmAttendanceAction(
+  previousState: AttendanceState,
+  formData: FormData
+): Promise<AttendanceState> {
+  formData.set("state", "confirmed");
+  return setAttendanceAction(previousState, formData);
 }

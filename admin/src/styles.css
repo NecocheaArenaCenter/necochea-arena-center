@@ -2240,3 +2240,17 @@ input {
     width: 100%;
   }
 }
+
+/* F9 soft cancel confirmation inside the reservation detail modal. */
+.cancel-confirm {
+  margin-top: 16px;
+}
+
+.cancel-confirm p {
+  margin: 0 0 12px;
+  line-height: 1.6;
+}
+
+.cancel-confirm .modal__actions {
+  margin-top: 12px;
+}

@@ -4314,3 +4314,21 @@ a {
     padding: 0 6%;
   }
 }
+
+/* Attendance toggle: the same button confirms and un-confirms. */
+.attendance-button--confirmed {
+  border-color: rgba(197, 244, 103, 0.5);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.attendance-button--confirmed:hover:not(:disabled),
+.attendance-button--confirmed:focus-visible {
+  background: rgba(197, 244, 103, 0.1);
+  outline: none;
+}
+
+.attendance-button--confirmed:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}

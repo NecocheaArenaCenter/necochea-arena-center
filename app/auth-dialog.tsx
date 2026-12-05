@@ -40,7 +40,10 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
       if (isAuthenticated) {
         setIsMenuOpen(false);
         // Logged-in users must not see the login dialog. The catalog Quiero jugar
-        // action routes them to the reservation section instead.
+        // action routes them to the reservation section instead. Always scroll so a
+        // repeat click after scrolling back up still works; only update the hash when
+        // it would change to avoid extra history entries.
+        document.getElementById("reservas")?.scrollIntoView({ behavior: "smooth", block: "start" });
         if (window.location.hash !== "#reservas") {
           window.location.hash = "reservas";
         }

@@ -3,9 +3,9 @@ export type Screen =
   | "reservations"
   | "boxes"
   | "games"
+  | "content"
   | "users"
-  | "settings"
-  | "content";
+  | "closures";
 
 export type ReservationStatus =
   | "pending_payment"
@@ -138,6 +138,53 @@ export interface GamesPayload {
   games: Game[];
   pricing: PricingTier[];
   platforms: Platform[];
+}
+
+export interface FavoriteGame {
+  game_id: string;
+  title: string;
+  count: number;
+}
+
+export interface SiteContact {
+  address: string;
+  hours: string;
+  instagram: string;
+  whatsapp: string;
+  map: string;
+  phone: string;
+  mapsQuery: string;
+  mapsUrl: string;
+  sourceNote: string;
+}
+
+export interface ContentPayload {
+  games: Game[];
+  pricing: PricingTier[];
+  platforms: Platform[];
+  favorites: FavoriteGame[];
+  favoritesIncludeDemo: boolean;
+  site_settings: SiteSettings;
+  contact: SiteContact;
+}
+
+export interface ClosureDay {
+  date: string;
+  reservations: number;
+  cancelled: number;
+  pending: number;
+  revenue: number;
+}
+
+export interface ClosuresPayload {
+  from: string;
+  to: string;
+  month: string | null;
+  revenue: number;
+  reservations: number;
+  cancelled: number;
+  pending: number;
+  byDay: ClosureDay[];
 }
 
 export interface HealthPayload {

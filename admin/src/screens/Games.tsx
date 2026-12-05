@@ -1,144 +1,100 @@
+import { useState } from "react";
 import { fetchGames } from "../api";
+import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
+import { GameCard } from "../components/GameCard";
 import { Panel } from "../components/Panel";
-import { money } from "../format";
 import { useApi } from "../useApi";
-import type { Game } from "../types";
-
-function GameCard({ game }: { game: Game }) {
-  return (
-    <article className="game-card">
-      <header className="game-card__header">
-        <div>
-          <h3 className="game-card__title">{game.title}</h3>
-          <p className="game-card__tagline">{game.tagline}</p>
-        </div>
-        <div className="game-card__badges">
-          {game.is_featured === 1 ? <span className="chip chip--accent">Destacado</span> : null}
-          <span className={"chip " + (game.is_active === 1 ? "chip--ok" : "chip--muted")}>
-            {game.is_active === 1 ? "Activo" : "Inactivo"}
-          </span>
-        </div>
-      </header>
-
-      <dl className="game-card__meta">
-        <div>
-          <dt>Género</dt>
-          <dd>
-            {game.genre} / {game.subgenre}
-          </dd>
-        </div>
-        <div>
-          <dt>Partida promedio</dt>
-          <dd>{game.average_match_duration}</dd>
-        </div>
-        <div>
-          <dt>Curva de aprendizaje</dt>
-          <dd>{game.learning_curve}</dd>
-        </div>
-        <div>
-          <dt>Torneos oficiales</dt>
-          <dd>{game.official_tournaments === 1 ? "Sí" : "No"}</dd>
-        </div>
-      </dl>
-
-      <div className="game-card__section">
-        <span className="game-card__label">Plataformas</span>
-        <div className="chips">
-          {game.platforms.length > 0 ? (
-            game.platforms.map((platform) => (
-              <span key={platform} className="chip">
-                {platform}
-              </span>
-            ))
-          ) : (
-            <span className="chip chip--muted">Sin plataformas</span>
-          )}
-        </div>
-      </div>
-
-      <div className="game-card__section">
-        <span className="game-card__label">Formatos</span>
-        <div className="chips">
-          {game.formats.length > 0 ? (
-            game.formats.map((format) => (
-              <span key={format} className="chip">
-                {format}
-              </span>
-            ))
-          ) : (
-            <span className="chip chip--muted">Sin formatos</span>
-          )}
-        </div>
-      </div>
-
-      {game.access_note ? <p className="game-card__note">{game.access_note}</p> : null}
-    </article>
-  );
-}
 
 export function Games() {
   const { data, loading, error } = useApi(fetchGames, []);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const platforms = data?.platforms ?? [];
+  const activeId = selectedId ?? platforms[0]?.id ?? null;
+  const activePlatform = platforms.find((platform) => platform.id === activeId) ?? null;
+  const gamesForPlatform =
+    data && activePlatform
+      ? data.games.filter((game) => game.platforms.includes(activePlatform.name))
+      : [];
 
   return (
     <div className="stack">
       <FetchState loading={loading} error={error} />
       {data ? (
-        <>
-          <div className="grid-2 grid-2--wide">
-            <Panel
-              title="Catálogo de juegos"
-              subtitle={data.games.length + " juegos cargados · solo lectura"}
-            >
+        <div className="platform-layout">
+          <Panel
+            title="Plataformas"
+            subtitle={platforms.length + " plataformas · elegí una para ver sus juegos"}
+          >
+            <div className="platform-list" role="tablist" aria-label="Plataformas">
+              {platforms.map((platform) => {
+                const count = data.games.filter((game) =>
+                  game.platforms.includes(platform.name)
+                ).length;
+                const isActive = platform.id === activeId;
+                return (
+                  <button
+                    key={platform.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={"platform-item" + (isActive ? " platform-item--active" : "")}
+                    onClick={() => setSelectedId(platform.id)}
+                  >
+                    <span className="platform-item__name">{platform.name}</span>
+                    <span className="platform-item__meta">
+                      {count} {count === 1 ? "juego" : "juegos"}
+                      {platform.is_active === 0 ? " · inactiva" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="panel__note">
+              Vista de solo lectura sobre el catálogo local. Las plataformas agrupan los juegos
+              cargados en la base.
+            </p>
+          </Panel>
+
+          <Panel
+            title={activePlatform ? activePlatform.name : "Juegos"}
+            subtitle={
+              activePlatform
+                ? gamesForPlatform.length +
+                  (gamesForPlatform.length === 1 ? " juego" : " juegos") +
+                  " en esta plataforma"
+                : "Sin plataformas"
+            }
+            actions={
+              <div className="button-row">
+                <button type="button" className="button" disabled aria-disabled="true">
+                  Agregar juego
+                </button>
+                <button type="button" className="button" disabled aria-disabled="true">
+                  Crear plataforma
+                </button>
+              </div>
+            }
+          >
+            <p className="inline-note">
+              Próxima tanda: requiere API de escritura. No se pueden agregar juegos ni crear
+              plataformas desde este panel.
+            </p>
+            {gamesForPlatform.length === 0 ? (
+              <EmptyState
+                title="Sin juegos en esta plataforma"
+                hint="El catálogo local no tiene juegos asociados a esta plataforma."
+              />
+            ) : (
               <div className="games-grid">
-                {data.games.map((game) => (
+                {gamesForPlatform.map((game) => (
                   <GameCard key={game.id} game={game} />
                 ))}
               </div>
-            </Panel>
-
-            <div className="stack">
-              <Panel title="Tarifas por jugador" subtitle="Precio por hora en ARS">
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Jugadores</th>
-                        <th className="table__num">Por hora</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.pricing.map((tier) => (
-                        <tr key={tier.player_count}>
-                          <td>
-                            <span className="table__primary">{tier.label}</span>
-                            {tier.is_featured === 1 ? (
-                              <span className="chip chip--accent chip--inline">Destacada</span>
-                            ) : null}
-                          </td>
-                          <td className="table__num table__nowrap">{money(tier.hourly_price_ars)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-
-              <Panel title="Plataformas" subtitle="Catálogo activo">
-                <div className="chips">
-                  {data.platforms.map((platform) => (
-                    <span
-                      key={platform.id}
-                      className={"chip " + (platform.is_active === 1 ? "chip--ok" : "chip--muted")}
-                    >
-                      {platform.name}
-                    </span>
-                  ))}
-                </div>
-              </Panel>
-            </div>
-          </div>
-        </>
+            )}
+          </Panel>
+        </div>
       ) : null}
     </div>
   );

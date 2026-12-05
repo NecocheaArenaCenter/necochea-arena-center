@@ -46,6 +46,21 @@ function isDate(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+function isMonth(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}$/.test(value)) return false;
+  const month = Number(value.slice(5, 7));
+  return month >= 1 && month <= 12;
+}
+
+function monthRange(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const lastDay = new Date(year, monthNumber, 0).getDate();
+  return {
+    from: `${month}-01`,
+    to: `${month}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
 const RESERVATION_COLUMNS = `
   r.id, r.date, r.start_time, r.end_time, r.duration_hours, r.status, r.payment_status,
   r.payment_method, r.visibility, r.hourly_price_ars, r.total_price_ars, r.extras_total_ars,
@@ -207,6 +222,87 @@ function games() {
   };
 }
 
+function closureRows(from, to) {
+  return all(
+    `SELECT date,
+            SUM(CASE WHEN status <> 'cancelled' THEN 1 ELSE 0 END) AS reservations,
+            SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled,
+            SUM(CASE WHEN status = 'pending_payment' THEN 1 ELSE 0 END) AS pending,
+            COALESCE(SUM(CASE WHEN status <> 'cancelled' THEN total_price_ars ELSE 0 END), 0) AS revenue
+       FROM reservations
+      WHERE date >= ? AND date <= ?
+      GROUP BY date
+      ORDER BY date`,
+    from,
+    to
+  ).map((row) => ({
+    date: row.date,
+    reservations: Number(row.reservations),
+    cancelled: Number(row.cancelled),
+    pending: Number(row.pending),
+    revenue: Number(row.revenue),
+  }));
+}
+
+function closures({ from, to, month = null }) {
+  const byDay = closureRows(from, to);
+  return {
+    from,
+    to,
+    month,
+    revenue: byDay.reduce((sum, day) => sum + day.revenue, 0),
+    reservations: byDay.reduce((sum, day) => sum + day.reservations, 0),
+    cancelled: byDay.reduce((sum, day) => sum + day.cancelled, 0),
+    pending: byDay.reduce((sum, day) => sum + day.pending, 0),
+    byDay,
+  };
+}
+
+function topFavorites(includeDemo) {
+  const filter = includeDemo ? "" : "WHERE p.is_demo = 0";
+  return all(
+    `SELECT gf.game_id AS game_id,
+            COALESCE(g.title, gf.game_id) AS title,
+            COUNT(*) AS count
+       FROM game_favorites gf
+       JOIN profiles p ON p.id = gf.profile_id
+       LEFT JOIN games g ON g.id = gf.game_id
+       ${filter}
+      GROUP BY gf.game_id
+      ORDER BY count DESC, title COLLATE NOCASE
+      LIMIT 5`
+  ).map((row) => ({ game_id: row.game_id, title: row.title, count: Number(row.count) }));
+}
+
+// Contact values are currently hardcoded in app/page.tsx. They live here as a
+// read-only constant map so the admin can display them without parsing the JSX.
+const SITE_CONTACT = {
+  address: "Calle 71 N° 3178, Necochea, Buenos Aires",
+  hours: "Todos los días · 09:00 - 23:00",
+  instagram: "Próximamente (sin perfil publicado)",
+  whatsapp: "Próximamente (sin número publicado)",
+  map: "71 3178, Necochea (ver en Google Maps)",
+  phone: "2262-217319",
+  mapsQuery: "71 3178 Necochea",
+  mapsUrl: "https://maps.google.com/?q=71+3178+Necochea",
+  sourceNote: "Valores actuales fijos en app/page.tsx. Edición próximamente.",
+};
+
+function content(includeDemo) {
+  const catalog = games();
+  return {
+    ...catalog,
+    favorites: topFavorites(includeDemo),
+    favoritesIncludeDemo: includeDemo,
+    site_settings: one(
+      `SELECT id, opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours,
+              transfer_alias
+         FROM site_settings WHERE id = 1`
+    ),
+    contact: SITE_CONTACT,
+  };
+}
+
 const ROUTES = {
   "/api/health": () => ({
     ok: true,
@@ -262,6 +358,39 @@ const server = createServer((request, response) => {
         return;
       }
       sendJson(response, 200, overview(date));
+      return;
+    }
+    if (url.pathname === "/api/closures") {
+      const month = url.searchParams.get("month");
+      const from = url.searchParams.get("from");
+      const to = url.searchParams.get("to");
+      if (month !== null) {
+        if (!isMonth(month)) {
+          sendJson(response, 400, { error: "Parametro month invalido; se espera YYYY-MM." });
+          return;
+        }
+        const range = monthRange(month);
+        sendJson(response, 200, closures({ from: range.from, to: range.to, month }));
+        return;
+      }
+      if (from === null || to === null) {
+        sendJson(response, 400, { error: "Envia month=YYYY-MM o from/to=YYYY-MM-DD." });
+        return;
+      }
+      if (!isDate(from) || !isDate(to)) {
+        sendJson(response, 400, { error: "Parametros from/to invalidos; se espera YYYY-MM-DD." });
+        return;
+      }
+      if (from > to) {
+        sendJson(response, 400, { error: "from no puede ser mayor que to." });
+        return;
+      }
+      sendJson(response, 200, closures({ from, to, month: null }));
+      return;
+    }
+    if (url.pathname === "/api/content") {
+      const includeDemo = url.searchParams.get("includeDemo") === "1";
+      sendJson(response, 200, content(includeDemo));
       return;
     }
     const handler = ROUTES[url.pathname];

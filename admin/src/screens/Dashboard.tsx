@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { fetchOverview } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
@@ -5,7 +6,7 @@ import { KpiCard } from "../components/KpiCard";
 import { OccupancyGrid, OccupancyLegend } from "../components/OccupancyGrid";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
-import { longDate, money, shortDate } from "../format";
+import { longDate, shortDate } from "../format";
 import { useApi } from "../useApi";
 
 export function Dashboard({ date }: { date: string }) {
@@ -15,7 +16,7 @@ export function Dashboard({ date }: { date: string }) {
     <div className="stack">
       <FetchState loading={loading} error={error} />
       {data ? (
-        <>
+        <Fragment>
           <div className="kpis">
             <KpiCard
               label="Reservas del día"
@@ -31,18 +32,6 @@ export function Dashboard({ date }: { date: string }) {
               value={data.kpis.occupied + " / " + data.kpis.totalBoxes}
               hint={data.kpis.free + " libres · " + data.kpis.maintenance + " en mantenimiento"}
               tone={data.kpis.occupied > 0 ? "accent" : "default"}
-            />
-            <KpiCard
-              label="Ingreso estimado"
-              value={money(data.kpis.revenue)}
-              hint="Suma de reservas no canceladas"
-              tone="accent"
-            />
-            <KpiCard
-              label="Próximas reservas"
-              value={String(data.upcoming.length)}
-              hint="Siguientes 5 desde hoy"
-              tone={data.upcoming.length > 0 ? "default" : "warn"}
             />
           </div>
 
@@ -63,18 +52,25 @@ export function Dashboard({ date }: { date: string }) {
                       <div className="upcoming__when">
                         <span className="upcoming__date">{shortDate(row.date)}</span>
                         <span className="upcoming__time">
-                          {row.start_time}–{row.end_time}
+                          {row.start_time} - {row.end_time}
                         </span>
                       </div>
                       <div className="upcoming__body">
-                        <span className="upcoming__organizer">@{row.organizer}</span>
+                        <span className="upcoming__organizer">
+                          &#64;{row.organizer}
+                          {row.organizer_name ? (
+                            <span className="upcoming__name"> · {row.organizer_name}</span>
+                          ) : null}
+                        </span>
                         <span className="upcoming__meta">
-                          {row.players.length} jugadores · {row.boxes.join(", ")}
+                          Jugadores: {row.players.length > 0 ? row.players.join(", ") : "sin jugadores"}
+                        </span>
+                        <span className="upcoming__meta">
+                          PCs: {row.boxes.length > 0 ? row.boxes.join(", ") : "-"}
                         </span>
                       </div>
                       <div className="upcoming__side">
                         <StatusBadge status={row.status} />
-                        <span className="upcoming__amount">{money(row.total_price_ars)}</span>
                       </div>
                     </li>
                   ))}
@@ -91,38 +87,7 @@ export function Dashboard({ date }: { date: string }) {
               </p>
             </Panel>
           </div>
-
-          <Panel
-            title="Resumen del día"
-            subtitle={
-              shortDate(date) +
-              " · " +
-              data.kpis.reservations +
-              " reservas activas · " +
-              data.kpis.cancelled +
-              " canceladas"
-            }
-          >
-            <div className="summary-row">
-              <div className="summary-cell">
-                <span className="summary-cell__value">{data.kpis.reservations}</span>
-                <span className="summary-cell__label">Activas</span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__value">{data.kpis.pending}</span>
-                <span className="summary-cell__label">Pago pendiente</span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__value">{data.kpis.cancelled}</span>
-                <span className="summary-cell__label">Canceladas</span>
-              </div>
-              <div className="summary-cell">
-                <span className="summary-cell__value">{money(data.kpis.revenue)}</span>
-                <span className="summary-cell__label">Ingreso estimado</span>
-              </div>
-            </div>
-          </Panel>
-        </>
+        </Fragment>
       ) : null}
     </div>
   );

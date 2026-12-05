@@ -1,11 +1,12 @@
 import type {
   BoxInfo,
+  ClosuresPayload,
+  ContentPayload,
   GamesPayload,
   HealthPayload,
   Overview,
   Profile,
   ReservationRow,
-  SiteSettings,
 } from "./types";
 
 async function get<T>(url: string): Promise<T> {
@@ -30,4 +31,9 @@ export const fetchReservations = (date: string) =>
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
 export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
-export const fetchSettings = () => get<SiteSettings>("/api/settings");
+export const fetchContent = (includeDemo = false) =>
+  get<ContentPayload>(`/api/content?includeDemo=${includeDemo ? "1" : "0"}`);
+export const fetchClosuresRange = (from: string, to: string) =>
+  get<ClosuresPayload>(`/api/closures?from=${from}&to=${to}`);
+export const fetchClosuresMonth = (month: string) =>
+  get<ClosuresPayload>(`/api/closures?month=${month}`);

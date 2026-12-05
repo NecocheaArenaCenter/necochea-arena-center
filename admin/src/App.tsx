@@ -1,10 +1,10 @@
 import { fetchHealth } from "./api";
 import { Boxes } from "./screens/Boxes";
+import { Closures } from "./screens/Closures";
 import { Content } from "./screens/Content";
 import { Dashboard } from "./screens/Dashboard";
 import { Games } from "./screens/Games";
 import { Reservations } from "./screens/Reservations";
-import { Settings } from "./screens/Settings";
 import { Users } from "./screens/Users";
 import { longDate, todayISO } from "./format";
 import { useApi } from "./useApi";
@@ -16,19 +16,19 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
   { id: "reservations", label: "Reservas", icon: "calendar" },
   { id: "boxes", label: "PCs", icon: "monitor" },
   { id: "games", label: "Juegos", icon: "games" },
+  { id: "content", label: "Contenido web", icon: "content" },
   { id: "users", label: "Usuarios", icon: "users" },
-  { id: "settings", label: "Ajustes", icon: "settings" },
-  { id: "content", label: "Contenido", icon: "content", soon: true },
+  { id: "closures", label: "Cierres", icon: "closures" },
 ];
 
 const TITLES: Record<Screen, { title: string; subtitle: string }> = {
-  dashboard: { title: "Dashboard", subtitle: "Resumen del día y próximas reservas" },
-  reservations: { title: "Reservas", subtitle: "Reservas de la fecha seleccionada" },
+  dashboard: { title: "Dashboard", subtitle: "Próximas reservas y ocupación de PCs" },
+  reservations: { title: "Reservas", subtitle: "Bandeja diaria de solo lectura" },
   boxes: { title: "PCs", subtitle: "Estado de los 12 boxes" },
-  games: { title: "Juegos", subtitle: "Catálogo, plataformas y tarifas" },
+  games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
+  content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },
-  settings: { title: "Ajustes", subtitle: "Configuración y mensajes" },
-  content: { title: "Contenido", subtitle: "CMS del sitio (F2+)" },
+  closures: { title: "Cierres", subtitle: "Devengado diario y mensual · solo lectura" },
 };
 
 const DATE_SCREENS: Screen[] = ["dashboard", "reservations", "boxes"];
@@ -87,13 +87,11 @@ function NavIcon({ name }: { name: string }) {
       </svg>
     );
   }
-  if (name === "settings") {
+  if (name === "closures") {
     return (
       <svg {...common}>
-        <path d="M3 4h10M3 8h10M3 12h10" />
-        <circle cx="6" cy="4" r="1.4" />
-        <circle cx="10" cy="8" r="1.4" />
-        <circle cx="5" cy="12" r="1.4" />
+        <path d="M2 13V3M2 13h12" />
+        <path d="M5 11l2.5-3 2 1.6L13 5" />
       </svg>
     );
   }
@@ -195,9 +193,9 @@ export function App() {
           {screen === "reservations" ? <Reservations date={date} /> : null}
           {screen === "boxes" ? <Boxes date={date} /> : null}
           {screen === "games" ? <Games /> : null}
-          {screen === "users" ? <Users /> : null}
-          {screen === "settings" ? <Settings /> : null}
           {screen === "content" ? <Content /> : null}
+          {screen === "users" ? <Users /> : null}
+          {screen === "closures" ? <Closures /> : null}
         </div>
 
         <footer className="app-footer">

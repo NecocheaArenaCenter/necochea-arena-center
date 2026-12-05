@@ -1,5 +1,6 @@
-﻿import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./helpers/test-db";
+import { formatSiteHours } from "../lib/site-hours";
 
 type PlatformRow = {
   id: string;
@@ -32,6 +33,20 @@ type ContactRow = {
   is_active: number;
 };
 
+type SettingsRow = {
+  id: number;
+  opening_time: string;
+  closing_time: string;
+  slot_duration_minutes: number;
+  allow_admin_extra_hours: number;
+  transfer_alias: string;
+};
+
+type ContentPayload = {
+  site_settings: SettingsRow;
+  contacts: Array<{ key: string; value: string; derived?: boolean }>;
+};
+
 type AdminModule = {
   createPlatformRecord: (body: Record<string, unknown>) => PlatformRow;
   updatePlatformRecord: (id: string, body: Record<string, unknown>) => PlatformRow;
@@ -44,6 +59,8 @@ type AdminModule = {
   setContactActive: (id: string, active: number) => ContactRow;
   reorderContacts: (body: Record<string, unknown>) => ContactRow[];
   allContacts: () => ContactRow[];
+  updateSettingsRecord: (body: Record<string, unknown>) => SettingsRow;
+  content: (includeDemo: boolean) => ContentPayload;
   closeAdminDb: () => void;
 };
 
@@ -167,6 +184,74 @@ describe("F7 content admin writes", () => {
     let error: unknown;
     try {
       admin.upsertContactRecord({ key: "twitter", label: "Twitter", value: "nac" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(statusOf(error)).toBe(400);
+  });
+});
+
+describe("F7 unified site hours", () => {
+  it("formats the derived hours text", () => {
+    expect(formatSiteHours("09:00", "23:00")).toBe("Todos los días · 09:00 - 23:00");
+  });
+
+  it("updates site settings and derives the contact hours text", async () => {
+    const updated = admin.updateSettingsRecord({
+      opening_time: "10:00",
+      closing_time: "22:00",
+      slot_duration_minutes: 45,
+      allow_admin_extra_hours: 1,
+    });
+    expect(updated.opening_time).toBe("10:00");
+    expect(updated.closing_time).toBe("22:00");
+    expect(updated.slot_duration_minutes).toBe(45);
+    expect(updated.allow_admin_extra_hours).toBe(1);
+
+    const rows = await context.db.execute(
+      "SELECT opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours FROM site_settings WHERE id = 1"
+    );
+    expect(rows.rows[0].opening_time).toBe("10:00");
+    expect(rows.rows[0].slot_duration_minutes).toBe(45);
+
+    const expected = formatSiteHours("10:00", "22:00");
+    const derived = await context.db.execute(
+      "SELECT value FROM site_contacts WHERE key = 'hours'"
+    );
+    expect(derived.rows[0].value).toBe(expected);
+
+    const payload = admin.content(true);
+    expect(payload.site_settings.opening_time).toBe("10:00");
+    const hours = payload.contacts.find((contact) => contact.key === "hours");
+    expect(hours?.value).toBe(expected);
+    expect(hours?.derived).toBe(true);
+  });
+
+  it("rejects invalid settings values with per-field errors", () => {
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ opening_time: "25:00" }, "opening_time"],
+      [{ opening_time: "10:00", closing_time: "09:00" }, "closing_time"],
+      [{ slot_duration_minutes: 50 }, "slot_duration_minutes"],
+    ];
+    for (const [body, field] of cases) {
+      let error: unknown;
+      try {
+        admin.updateSettingsRecord(body);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(statusOf(error)).toBe(400);
+      const fields = (error as { fields?: Record<string, string> }).fields ?? {};
+      expect(fields[field]).toBeTruthy();
+    }
+  });
+
+  it("blocks editing the derived hours contact through the contacts API", () => {
+    const hours = admin.allContacts().find((contact) => contact.key === "hours");
+    expect(hours).toBeTruthy();
+    let error: unknown;
+    try {
+      admin.updateContactRecord(hours!.id, { value: "texto libre" });
     } catch (caught) {
       error = caught;
     }

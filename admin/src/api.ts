@@ -15,6 +15,7 @@ import type {
   PricingTier,
   Profile,
   ReservationRow,
+  SettingsInput,
   SiteContactRow,
   SiteSettings,
 } from "./types";
@@ -111,3 +112,6 @@ export const setContactActive = (id: string, active: boolean) =>
   );
 export const reorderContacts = (order: string[]) =>
   post<SiteContactRow[]>("/api/contacts/reorder", { order });
+
+export const updateSettings = (payload: SettingsInput) =>
+  post<SiteSettings>("/api/settings", payload);

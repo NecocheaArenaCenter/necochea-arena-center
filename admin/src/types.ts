@@ -164,6 +164,7 @@ export interface SiteContactRow {
   position: number;
   is_active: number;
   updated_at: string;
+  derived?: boolean;
 }
 
 export interface ContentPayload {
@@ -267,4 +268,11 @@ export interface ContactInput {
   value: string;
   position?: number;
   is_active?: number;
+}
+
+export interface SettingsInput {
+  opening_time: string;
+  closing_time: string;
+  slot_duration_minutes: number;
+  allow_admin_extra_hours: number;
 }

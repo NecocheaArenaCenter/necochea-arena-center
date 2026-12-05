@@ -6,6 +6,7 @@ import BookingCalendarLoader from "@/app/booking-calendar-loader";
 import GameCatalog from "@/app/game-catalog";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { getCatalogData, getSiteContacts, getSiteSettings, getUserAreaData } from "@/lib/db/queries";
+import { formatSiteHours } from "@/lib/site-hours";
 
 function formatPrice(amount: number) {
   return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
@@ -54,7 +55,6 @@ async function HomeContent() {
 
   const contactByKey = new Map(contacts.map((contact) => [contact.key, contact]));
   const addressContact = contactByKey.get("address");
-  const hoursContact = contactByKey.get("hours");
   const mapContact = contactByKey.get("map");
   const mapQuery = mapContact?.value.trim() || "71 3178 Necochea";
   const mapHref = `https://maps.google.com/?q=${encodeURIComponent(mapQuery)}`;
@@ -224,12 +224,10 @@ async function HomeContent() {
                   ) : null}
                 </div>
               ) : null}
-              {hoursContact ? (
-                <div className="contact-info__item">
-                  <span className="contact-info__label">HORARIO</span>
-                  <p>{renderLines(hoursContact.value)}</p>
-                </div>
-              ) : null}
+              <div className="contact-info__item">
+                <span className="contact-info__label">HORARIO</span>
+                <p>{formatSiteHours(settings.openingTime, settings.closingTime)}</p>
+              </div>
               <div className="contact-info__item">
                 <span className="contact-info__label">REDES Y WHATSAPP</span>
                 <p>

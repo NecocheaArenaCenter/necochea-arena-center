@@ -1,4 +1,4 @@
-﻿import { Fragment, useState } from "react";
+import { Fragment, useState } from "react";
 import {
   ApiError,
   archiveGame,
@@ -6,6 +6,7 @@ import {
   reorderContacts,
   setContactActive,
   updatePricing,
+  updateSettings,
 } from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
@@ -16,7 +17,7 @@ import { ContactFormModal, type ContactOption } from "../components/ContactFormM
 import { SettingRow } from "../components/SettingRow";
 import { money } from "../format";
 import { useApi } from "../useApi";
-import type { Game, PricingTier, SiteContactRow } from "../types";
+import type { Game, PricingTier, SiteContactRow, SiteSettings } from "../types";
 
 const BASE_CONTACT_KEYS = ["address", "hours", "instagram", "whatsapp", "map"];
 
@@ -120,6 +121,89 @@ function PricingRow({ tier, onSaved }: { tier: PricingTier; onSaved: () => void 
   );
 }
 
+function SettingsForm({ settings, onSaved }: { settings: SiteSettings; onSaved: () => void }) {
+  const [opening, setOpening] = useState(settings.opening_time);
+  const [closing, setClosing] = useState(settings.closing_time);
+  const [slot, setSlot] = useState(String(settings.slot_duration_minutes));
+  const [extraHours, setExtraHours] = useState(settings.allow_admin_extra_hours === 1);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setFields({});
+    try {
+      await updateSettings({
+        opening_time: opening,
+        closing_time: closing,
+        slot_duration_minutes: Number(slot),
+        allow_admin_extra_hours: extraHours ? 1 : 0,
+      });
+      onSaved();
+    } catch (caught) {
+      if (caught instanceof ApiError) setFields(caught.fields ?? {});
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={save}>
+      {error ? <div className="callout callout--error">{error}</div> : null}
+      <div className="form-grid">
+        <label className="form-field">
+          <span className="form-field__label">Apertura</span>
+          <input
+            type="time"
+            value={opening}
+            required
+            onChange={(event) => setOpening(event.target.value)}
+          />
+          {fields.opening_time ? <span className="field-error">{fields.opening_time}</span> : null}
+        </label>
+        <label className="form-field">
+          <span className="form-field__label">Cierre</span>
+          <input
+            type="time"
+            value={closing}
+            required
+            onChange={(event) => setClosing(event.target.value)}
+          />
+          {fields.closing_time ? <span className="field-error">{fields.closing_time}</span> : null}
+        </label>
+        <label className="form-field">
+          <span className="form-field__label">Duración del turno</span>
+          <select value={slot} onChange={(event) => setSlot(event.target.value)}>
+            <option value="30">30 minutos</option>
+            <option value="45">45 minutos</option>
+            <option value="60">60 minutos</option>
+          </select>
+          {fields.slot_duration_minutes ? (
+            <span className="field-error">{fields.slot_duration_minutes}</span>
+          ) : null}
+        </label>
+        <label className="checkbox-row checkbox-row--end">
+          <input
+            type="checkbox"
+            checked={extraHours}
+            onChange={(event) => setExtraHours(event.target.checked)}
+          />
+          Permitir horas extra del admin
+        </label>
+      </div>
+      <div className="button-row">
+        <button type="submit" className="button button--primary" disabled={saving}>
+          {saving ? "Guardando..." : "Guardar horario"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function Content() {
   const [reloadKey, setReloadKey] = useState(0);
   const { data, loading, error } = useApi(() => fetchContent(true), [reloadKey]);
@@ -200,10 +284,21 @@ export function Content() {
       {actionError ? <div className="callout callout--error">{actionError}</div> : null}
       {data ? (
         <Fragment>
+          <Panel
+            title="Horario y turnos"
+            subtitle="Fuente única del hero, el calendario y el bloque HORARIO"
+          >
+            <SettingsForm settings={data.site_settings} onSaved={reload} />
+            <p className="panel__note">
+              El bloque HORARIO del sitio público se deriva de estos valores. No se edita como
+              texto libre en la lista de contactos.
+            </p>
+          </Panel>
+
           <div className="grid-2">
             <Panel
-              title="Datos de contacto y horarios"
-              subtitle="Campos base del sitio público · editables"
+              title="Datos de contacto"
+              subtitle="Campos base y opcionales del sitio público. El horario se edita arriba."
               actions={
                 <button
                   type="button"
@@ -218,6 +313,7 @@ export function Content() {
               <div className="contact-list">
                 {contacts.map((contact, index) => {
                   const isBase = BASE_CONTACT_KEYS.includes(contact.key);
+                  const isDerived = contact.derived === true || contact.key === "hours";
                   return (
                     <div className="contact-row" key={contact.id}>
                       <div className="contact-row__main">
@@ -225,6 +321,7 @@ export function Content() {
                           <span className="contact-row__label">{contact.label}</span>
                           <span className="chip chip--muted">{contact.key}</span>
                           {isBase ? <span className="chip chip--accent">Base</span> : null}
+                          {isDerived ? <span className="chip chip--accent">Derivado</span> : null}
                           <span
                             className={
                               "chip " + (contact.is_active === 1 ? "chip--ok" : "chip--muted")
@@ -235,41 +332,47 @@ export function Content() {
                         </div>
                         <p className="contact-row__value">{contact.value}</p>
                       </div>
-                      <div className="contact-row__actions">
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Subir"
-                          disabled={index === 0 || busyId === contact.id}
-                          onClick={() => handleMoveContact(contact.id, -1)}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Bajar"
-                          disabled={index === contacts.length - 1 || busyId === contact.id}
-                          onClick={() => handleMoveContact(contact.id, 1)}
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--sm"
-                          disabled={busyId === contact.id}
-                          onClick={() => handleToggleContact(contact)}
-                        >
-                          {contact.is_active === 1 ? "Ocultar" : "Mostrar"}
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--sm"
-                          onClick={() => setContactModal({ contact })}
-                        >
-                          Editar
-                        </button>
-                      </div>
+                      {isDerived ? (
+                        <div className="contact-row__actions">
+                          <span className="contact-row__derived">Se edita en Horario y turnos</span>
+                        </div>
+                      ) : (
+                        <div className="contact-row__actions">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Subir"
+                            disabled={index === 0 || busyId === contact.id}
+                            onClick={() => handleMoveContact(contact.id, -1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Bajar"
+                            disabled={index === contacts.length - 1 || busyId === contact.id}
+                            onClick={() => handleMoveContact(contact.id, 1)}
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--sm"
+                            disabled={busyId === contact.id}
+                            onClick={() => handleToggleContact(contact)}
+                          >
+                            {contact.is_active === 1 ? "Ocultar" : "Mostrar"}
+                          </button>
+                          <button
+                            type="button"
+                            className="button button--sm"
+                            onClick={() => setContactModal({ contact })}
+                          >
+                            Editar
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

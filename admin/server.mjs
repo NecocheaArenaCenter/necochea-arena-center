@@ -390,10 +390,19 @@ function topFavorites(includeDemo) {
   ).map((row) => ({ game_id: row.game_id, title: row.title, count: Number(row.count) }));
 }
 
+function formatHours(openingTime, closingTime) {
+  return `Todos los días · ${openingTime} - ${closingTime}`;
+}
+
 function allContacts() {
+  const settings = one(`SELECT opening_time, closing_time FROM site_settings WHERE id = 1`);
   return all(
     `SELECT id, key, label, value, position, is_active, updated_at
        FROM site_contacts ORDER BY position, key`
+  ).map((row) =>
+    row.key === "hours" && settings
+      ? { ...row, value: formatHours(settings.opening_time, settings.closing_time), derived: true }
+      : { ...row, derived: false }
   );
 }
 
@@ -673,6 +682,81 @@ function validateContactBody(body, { partial }) {
   return { key, label, value, position, isActive };
 }
 
+function validateSettingsBody(body, { partial = false } = {}) {
+  plainBody(body);
+  const fields = {};
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  let opening;
+  let closing;
+  let slot;
+  if (!partial || body.opening_time !== undefined) {
+    if (typeof body.opening_time !== "string" || !timePattern.test(body.opening_time)) {
+      fields.opening_time = "Horario inválido; se espera HH:mm.";
+    } else {
+      opening = body.opening_time;
+    }
+  }
+  if (!partial || body.closing_time !== undefined) {
+    if (typeof body.closing_time !== "string" || !timePattern.test(body.closing_time)) {
+      fields.closing_time = "Horario inválido; se espera HH:mm.";
+    } else {
+      closing = body.closing_time;
+    }
+  }
+  if (!partial || body.slot_duration_minutes !== undefined) {
+    if (![30, 45, 60].includes(body.slot_duration_minutes)) {
+      fields.slot_duration_minutes = "La duración del turno debe ser 30, 45 o 60 minutos.";
+    } else {
+      slot = body.slot_duration_minutes;
+    }
+  }
+  const extra = booleanInt(body.allow_admin_extra_hours, "allow_admin_extra_hours", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { opening, closing, slot, extra };
+}
+
+function updateSettingsRecord(body) {
+  const current = settingsRow();
+  const input = validateSettingsBody(body, { partial: true });
+  const opening = input.opening ?? current.opening_time;
+  const closing = input.closing ?? current.closing_time;
+  const slot = input.slot ?? current.slot_duration_minutes;
+  const extra = input.extra ?? current.allow_admin_extra_hours;
+  if (opening >= closing) {
+    fail(400, "Datos inválidos.", {
+      closing_time: "El cierre debe ser posterior a la apertura.",
+    });
+  }
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE site_settings
+            SET opening_time = ?, closing_time = ?, slot_duration_minutes = ?,
+                allow_admin_extra_hours = ?
+          WHERE id = 1`,
+        opening,
+        closing,
+        slot,
+        extra
+      );
+      // The hours contact is derived: keep its cached text in sync so any
+      // consumer that reads the row directly sees the same schedule.
+      run(
+        `UPDATE site_contacts SET value = ?, updated_at = ? WHERE key = 'hours'`,
+        formatHours(opening, closing),
+        nowIso()
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return one(
+    `SELECT id, opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours,
+            transfer_alias
+       FROM site_settings WHERE id = 1`
+  );
+}
+
 function platformById(id) {
   return one(
     `SELECT id, name, is_active, position, updated_at FROM platforms WHERE id = ?`,
@@ -931,6 +1015,11 @@ function updatePricingRecord(playerCount, body) {
 
 function upsertContactRecord(body) {
   const input = validateContactBody(body, { partial: false });
+  if (input.key === "hours") {
+    fail(400, "El horario se edita en el editor de Horario.", {
+      key: "El horario se edita en el editor de Horario.",
+    });
+  }
   const existing = contactByKey(input.key);
   try {
     withWriteTransaction(() => {
@@ -972,6 +1061,11 @@ function upsertContactRecord(body) {
 function updateContactRecord(id, body) {
   const current = contactById(id);
   if (!current) fail(404, `No existe el contacto ${id}.`);
+  if (current.key === "hours") {
+    fail(400, "El horario se edita en el editor de Horario.", {
+      value: "El horario se edita en el editor de Horario.",
+    });
+  }
   const input = validateContactBody(body, { partial: true });
   try {
     withWriteTransaction(() => {
@@ -1874,6 +1968,11 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  if (pathname === "/api/settings") {
+    sendJson(response, 200, updateSettingsRecord(body));
+    return;
+  }
+
   fail(404, `Ruta desconocida: ${pathname}`);
 }
 
@@ -1952,6 +2051,9 @@ export {
   setContactActive,
   reorderContacts,
   allContacts,
+  content,
+  updateSettingsRecord,
+  validateSettingsBody,
   validateCreateBody,
   prepareReservation,
   closeAdminDb,

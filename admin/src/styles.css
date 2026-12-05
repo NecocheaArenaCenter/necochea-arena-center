@@ -2153,3 +2153,8 @@ input {
     width: 100%;
   }
 }
+
+.contact-row__derived {
+  color: var(--dim);
+  font-size: 11px;
+}

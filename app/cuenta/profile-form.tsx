@@ -104,7 +104,7 @@ export default function ProfileForm({
           <input
             name="email"
             type="email"
-            defaultValue={email}
+            defaultValue={pendingEmail ?? email}
             autoComplete="email"
             maxLength={254}
             required

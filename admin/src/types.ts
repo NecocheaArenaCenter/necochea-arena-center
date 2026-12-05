@@ -122,9 +122,11 @@ export interface Game {
   is_active: number;
   is_featured: number;
   position: number;
+  platform_ids: string[];
   platforms: string[];
   formats: string[];
   perspectives: string[];
+  updated_at?: string;
 }
 
 export interface PricingTier {
@@ -138,6 +140,8 @@ export interface Platform {
   id: string;
   name: string;
   is_active: number;
+  position: number;
+  updated_at?: string;
 }
 
 export interface GamesPayload {
@@ -152,16 +156,14 @@ export interface FavoriteGame {
   count: number;
 }
 
-export interface SiteContact {
-  address: string;
-  hours: string;
-  instagram: string;
-  whatsapp: string;
-  map: string;
-  phone: string;
-  mapsQuery: string;
-  mapsUrl: string;
-  sourceNote: string;
+export interface SiteContactRow {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  position: number;
+  is_active: number;
+  updated_at: string;
 }
 
 export interface ContentPayload {
@@ -171,7 +173,7 @@ export interface ContentPayload {
   favorites: FavoriteGame[];
   favoritesIncludeDemo: boolean;
   site_settings: SiteSettings;
-  contact: SiteContact;
+  contacts: SiteContactRow[];
 }
 
 export interface ClosureDay {
@@ -225,4 +227,44 @@ export interface CreateReservationPayload {
 export interface ApiErrorPayload {
   error: string;
   fields?: Record<string, string>;
+}
+
+export interface PlatformInput {
+  id?: string;
+  name: string;
+  position?: number;
+  is_active?: number;
+}
+
+export interface GameInput {
+  id?: string;
+  title: string;
+  tagline?: string;
+  genre: string;
+  subgenre?: string;
+  average_match_duration?: string;
+  learning_curve?: string;
+  official_tournaments?: number;
+  access_note?: string | null;
+  image_path?: string;
+  is_active?: number;
+  is_featured?: number;
+  position?: number;
+  platform_ids?: string[];
+  formats?: string[];
+  perspectives?: string[];
+}
+
+export interface PricingInput {
+  label?: string;
+  hourly_price_ars?: number;
+  is_featured?: number;
+}
+
+export interface ContactInput {
+  key?: string;
+  label: string;
+  value: string;
+  position?: number;
+  is_active?: number;
 }

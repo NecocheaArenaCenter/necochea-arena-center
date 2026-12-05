@@ -1,14 +1,21 @@
 import type {
   BoxInfo,
   ClosuresPayload,
+  ContactInput,
   ContentPayload,
   CreateReservationPayload,
+  Game,
+  GameInput,
   GamesPayload,
   HealthPayload,
   Overview,
+  Platform,
+  PlatformInput,
+  PricingInput,
   PricingTier,
   Profile,
   ReservationRow,
+  SiteContactRow,
   SiteSettings,
 } from "./types";
 
@@ -81,3 +88,26 @@ export const approveReservationPayment = (id: string, proofReference?: string | 
 
 export const completeReservation = (id: string) =>
   post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/complete`, {});
+
+export const createPlatform = (payload: PlatformInput) =>
+  post<Platform>("/api/platforms", payload);
+export const updatePlatform = (id: string, payload: Partial<PlatformInput>) =>
+  post<Platform>(`/api/platforms/${encodeURIComponent(id)}`, payload);
+export const createGame = (payload: GameInput) => post<Game>("/api/games", payload);
+export const updateGame = (id: string, payload: Partial<GameInput>) =>
+  post<Game>(`/api/games/${encodeURIComponent(id)}`, payload);
+export const archiveGame = (id: string) =>
+  post<Game>(`/api/games/${encodeURIComponent(id)}/archive`, {});
+export const updatePricing = (playerCount: number, payload: PricingInput) =>
+  post<PricingTier>(`/api/pricing/${playerCount}`, payload);
+export const upsertContact = (payload: ContactInput) =>
+  post<SiteContactRow>("/api/contacts", payload);
+export const updateContact = (id: string, payload: Partial<ContactInput>) =>
+  post<SiteContactRow>(`/api/contacts/${encodeURIComponent(id)}`, payload);
+export const setContactActive = (id: string, active: boolean) =>
+  post<SiteContactRow>(
+    `/api/contacts/${encodeURIComponent(id)}/${active ? "activate" : "deactivate"}`,
+    {}
+  );
+export const reorderContacts = (order: string[]) =>
+  post<SiteContactRow[]>("/api/contacts/reorder", { order });

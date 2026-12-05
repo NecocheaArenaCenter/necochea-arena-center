@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import type { Game } from "../types";
 
-export function GameCard({ game }: { game: Game }) {
+export function GameCard({ game, actions }: { game: Game; actions?: ReactNode }) {
   return (
     <article className="game-card">
       <header className="game-card__header">
@@ -68,6 +69,7 @@ export function GameCard({ game }: { game: Game }) {
       </div>
 
       {game.access_note ? <p className="game-card__note">{game.access_note}</p> : null}
+      {actions ? <div className="game-card__actions">{actions}</div> : null}
     </article>
   );
 }

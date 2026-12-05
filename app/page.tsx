@@ -1,14 +1,30 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import Image from "next/image";
 import { connection } from "next/server";
 import AuthDialog from "@/app/auth-dialog";
 import BookingCalendarLoader from "@/app/booking-calendar-loader";
 import GameCatalog from "@/app/game-catalog";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { getCatalogData, getUserAreaData } from "@/lib/db/queries";
+import { getCatalogData, getSiteContacts, getSiteSettings, getUserAreaData } from "@/lib/db/queries";
 
 function formatPrice(amount: number) {
   return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
+}
+
+function renderLines(value: string) {
+  return value.split("\n").map((line, index) => (
+    <Fragment key={index}>
+      {index > 0 ? <br /> : null}
+      {line}
+    </Fragment>
+  ));
+}
+
+function contactHref(value: string): string | null {
+  const trimmed = value.trim();
+  if (/^https?:\/\//i.test(trimmed) || /^mailto:/i.test(trimmed)) return trimmed;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return `mailto:${trimmed}`;
+  return null;
 }
 
 export default function Home() {
@@ -27,9 +43,25 @@ export default function Home() {
 
 async function HomeContent() {
   await connection();
-  const [catalog, profile] = await Promise.all([getCatalogData(), getCurrentProfile()]);
+  const [catalog, contacts, settings, profile] = await Promise.all([
+    getCatalogData(),
+    getSiteContacts(),
+    getSiteSettings(),
+    getCurrentProfile(),
+  ]);
   const userArea = profile ? await getUserAreaData(profile.id) : null;
   const { platforms, games, favorites, pricing: prices } = catalog;
+
+  const contactByKey = new Map(contacts.map((contact) => [contact.key, contact]));
+  const addressContact = contactByKey.get("address");
+  const hoursContact = contactByKey.get("hours");
+  const mapContact = contactByKey.get("map");
+  const mapQuery = mapContact?.value.trim() || "71 3178 Necochea";
+  const mapHref = `https://maps.google.com/?q=${encodeURIComponent(mapQuery)}`;
+  const mapEmbed = `https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+  const socialContacts = contacts.filter(
+    (contact) => contact.key !== "address" && contact.key !== "hours" && contact.key !== "map"
+  );
 
   return (
     <>
@@ -78,7 +110,7 @@ async function HomeContent() {
             </div>
             <div className="hero__hours">
               <span>TODOS LOS DÍAS</span>
-              <b>09:00 — 23:00</b>
+              <b>{settings.openingTime} — {settings.closingTime}</b>
             </div>
           </div>
           <div className="hero__bottom">
@@ -126,7 +158,7 @@ async function HomeContent() {
               Cada integrante ocupa su propio puesto; vos organizás el equipo.
             </p>
             <div className="reservation-details">
-              <div><span className="detail-icon">◷</span><p><b>Turnos de una hora</b><br />De 09:00 a 23:00</p></div>
+              <div><span className="detail-icon">◷</span><p><b>Turnos de una hora</b><br />De {settings.openingTime} a {settings.closingTime}</p></div>
               <div><span className="detail-icon">⌘</span><p><b>Hasta 6 jugadores</b><br />Reservá para todo el team</p></div>
             </div>
             <p className="coming-soon">
@@ -183,30 +215,63 @@ async function HomeContent() {
               <h2 id="contact-title">Nos vemos<br /><span>en la arena.</span></h2>
             </div>
             <div className="contact-info">
-              <div className="contact-info__item">
-                <span className="contact-info__label">DIRECCIÓN</span>
-                <p>71-3178<br />2262-217319<br />Necochea, Buenos Aires</p>
-                <a href="https://maps.google.com/?q=71+3178+Necochea" target="_blank" rel="noreferrer">Ver en el mapa <span aria-hidden="true">↗</span></a>
-              </div>
-              <div className="contact-info__item">
-                <span className="contact-info__label">HORARIO</span>
-                <p>Todos los días<br />09:00 — 23:00 hs</p>
-              </div>
+              {addressContact ? (
+                <div className="contact-info__item">
+                  <span className="contact-info__label">DIRECCIÓN</span>
+                  <p>{renderLines(addressContact.value)}</p>
+                  {mapContact ? (
+                    <a href={mapHref} target="_blank" rel="noreferrer">Ver en el mapa <span aria-hidden="true">↗</span></a>
+                  ) : null}
+                </div>
+              ) : null}
+              {hoursContact ? (
+                <div className="contact-info__item">
+                  <span className="contact-info__label">HORARIO</span>
+                  <p>{renderLines(hoursContact.value)}</p>
+                </div>
+              ) : null}
               <div className="contact-info__item">
                 <span className="contact-info__label">REDES Y WHATSAPP</span>
-                <p>Próximamente<br />Estamos preparando nuestros canales.</p>
+                <p>
+                  {socialContacts.length === 0 ? (
+                    <Fragment>
+                      Próximamente
+                      <br />
+                      Estamos preparando nuestros canales.
+                    </Fragment>
+                  ) : (
+                    socialContacts.map((contact, index) => {
+                      const href = contactHref(contact.value);
+                      return (
+                        <Fragment key={contact.id}>
+                          {index > 0 ? <br /> : null}
+                          <b>{contact.label}:</b>{" "}
+                          {href ? (
+                            <a href={href} target="_blank" rel="noreferrer">
+                              {contact.value}
+                            </a>
+                          ) : (
+                            contact.value
+                          )}
+                        </Fragment>
+                      );
+                    })
+                  )}
+                </p>
               </div>
             </div>
           </div>
-          <div className="map-frame">
-            <iframe
-              title="Mapa de Necochea Arena Center en Necochea"
-              src="https://maps.google.com/maps?q=71%203178%20Necochea&t=&z=15&ie=UTF8&iwloc=&output=embed"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-            <span className="map-frame__label">NECOCHEA · BUENOS AIRES</span>
-          </div>
+          {mapContact ? (
+            <div className="map-frame">
+              <iframe
+                title="Mapa de Necochea Arena Center en Necochea"
+                src={mapEmbed}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <span className="map-frame__label">NECOCHEA · BUENOS AIRES</span>
+            </div>
+          ) : null}
         </section>
       </main>
 

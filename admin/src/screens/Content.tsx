@@ -1,26 +1,141 @@
-import { Fragment } from "react";
-import { fetchContent } from "../api";
+﻿import { Fragment, useState } from "react";
+import {
+  ApiError,
+  archiveGame,
+  fetchContent,
+  reorderContacts,
+  setContactActive,
+  updatePricing,
+} from "../api";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { GameCard } from "../components/GameCard";
+import { GameFormModal } from "../components/GameFormModal";
 import { Panel } from "../components/Panel";
+import { ContactFormModal, type ContactOption } from "../components/ContactFormModal";
 import { SettingRow } from "../components/SettingRow";
 import { money } from "../format";
 import { useApi } from "../useApi";
+import type { Game, PricingTier, SiteContactRow } from "../types";
 
-const OPTIONAL_CONTACT_FIELDS = [
-  "Facebook",
-  "TikTok",
-  "Email",
-  "YouTube",
-  "Discord",
-  "Steam",
-  "X/Twitter",
+const BASE_CONTACT_KEYS = ["address", "hours", "instagram", "whatsapp", "map"];
+
+const OPTIONAL_CATALOG: ContactOption[] = [
+  { key: "facebook", label: "Facebook" },
+  { key: "tiktok", label: "TikTok" },
+  { key: "email", label: "Email" },
+  { key: "youtube", label: "YouTube" },
+  { key: "discord", label: "Discord" },
+  { key: "steam", label: "Steam" },
+  { key: "x", label: "X (Twitter)" },
 ];
 
-export function Content() {
-  const { data, loading, error } = useApi(() => fetchContent(true), []);
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  return error instanceof Error ? error.message : String(error);
+}
 
+function PricingRow({ tier, onSaved }: { tier: PricingTier; onSaved: () => void }) {
+  const [label, setLabel] = useState(tier.label);
+  const [price, setPrice] = useState(String(tier.hourly_price_ars));
+  const [featured, setFeatured] = useState(tier.is_featured === 1);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setFields({});
+    try {
+      await updatePricing(tier.player_count, {
+        label: label.trim(),
+        hourly_price_ars: Number(price),
+        is_featured: featured ? 1 : 0,
+      });
+      onSaved();
+    } catch (caught) {
+      if (caught instanceof ApiError) setFields(caught.fields ?? {});
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Fragment>
+      <tr>
+        <td className="table__num">{tier.player_count}</td>
+        <td>
+          <input
+            className="inline-input"
+            value={label}
+            maxLength={60}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+          {fields.label ? <span className="field-error">{fields.label}</span> : null}
+        </td>
+        <td className="table__num">
+          <input
+            className="inline-input inline-input--num"
+            type="number"
+            min={0}
+            step={1}
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+          />
+          {fields.hourly_price_ars ? (
+            <span className="field-error">{fields.hourly_price_ars}</span>
+          ) : null}
+        </td>
+        <td>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={featured}
+              onChange={(event) => setFeatured(event.target.checked)}
+            />
+            Destacada
+          </label>
+        </td>
+        <td className="table__num">
+          <button
+            type="button"
+            className="button button--sm button--primary"
+            onClick={save}
+            disabled={saving}
+          >
+            {saving ? "Guardando..." : "Guardar"}
+          </button>
+        </td>
+      </tr>
+      {error ? (
+        <tr>
+          <td colSpan={5}>
+            <span className="field-error">{error}</span>
+          </td>
+        </tr>
+      ) : null}
+    </Fragment>
+  );
+}
+
+export function Content() {
+  const [reloadKey, setReloadKey] = useState(0);
+  const { data, loading, error } = useApi(() => fetchContent(true), [reloadKey]);
+  const [gameModal, setGameModal] = useState<{ game: Game | null } | null>(null);
+  const [contactModal, setContactModal] = useState<{ contact: SiteContactRow | null } | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  function reload() {
+    setReloadKey((value) => value + 1);
+  }
+
+  const contacts = data?.contacts ?? [];
+  const availableOptional = OPTIONAL_CATALOG.filter(
+    (option) => !contacts.some((contact) => contact.key === option.key)
+  );
   const alias = data?.site_settings.transfer_alias.trim() ?? "";
   const aliasLabel = alias.length > 0 ? alias : "sin configurar";
   const message =
@@ -32,49 +147,154 @@ export function Content() {
     ". Una vez confirmada la misma se cambiará el estado de las PCs en el calendario " +
     "online. Gracias por elegirnos.";
 
+  async function handleArchive(game: Game) {
+    if (!window.confirm(`Archivar "${game.title}"? La fila se conserva y solo se oculta del sitio.`)) {
+      return;
+    }
+    setActionError(null);
+    setBusyId(game.id);
+    try {
+      await archiveGame(game.id);
+      reload();
+    } catch (caught) {
+      setActionError(errorMessage(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleToggleContact(contact: SiteContactRow) {
+    setActionError(null);
+    setBusyId(contact.id);
+    try {
+      await setContactActive(contact.id, contact.is_active === 0);
+      reload();
+    } catch (caught) {
+      setActionError(errorMessage(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleMoveContact(id: string, direction: -1 | 1) {
+    const index = contacts.findIndex((contact) => contact.id === id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= contacts.length) return;
+    const order = contacts.map((contact) => contact.id);
+    [order[index], order[target]] = [order[target], order[index]];
+    setActionError(null);
+    setBusyId(id);
+    try {
+      await reorderContacts(order);
+      reload();
+    } catch (caught) {
+      setActionError(errorMessage(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="stack">
       <FetchState loading={loading} error={error} />
+      {actionError ? <div className="callout callout--error">{actionError}</div> : null}
       {data ? (
         <Fragment>
           <div className="grid-2">
             <Panel
               title="Datos de contacto y horarios"
-              subtitle="Campos base del sitio público · solo lectura"
+              subtitle="Campos base del sitio público · editables"
+              actions={
+                <button
+                  type="button"
+                  className="button button--primary button--sm"
+                  disabled={availableOptional.length === 0}
+                  onClick={() => setContactModal({ contact: null })}
+                >
+                  <span className="button__plus">+</span> Agregar campo
+                </button>
+              }
             >
-              <div className="settings-list">
-                <SettingRow label="Dirección" value={data.contact.address} />
-                <SettingRow label="Horario" value={data.contact.hours} />
-                <SettingRow label="Instagram" value={data.contact.instagram} />
-                <SettingRow label="WhatsApp" value={data.contact.whatsapp} />
-                <SettingRow label="Mapa" value={data.contact.map} />
+              <div className="contact-list">
+                {contacts.map((contact, index) => {
+                  const isBase = BASE_CONTACT_KEYS.includes(contact.key);
+                  return (
+                    <div className="contact-row" key={contact.id}>
+                      <div className="contact-row__main">
+                        <div className="contact-row__heading">
+                          <span className="contact-row__label">{contact.label}</span>
+                          <span className="chip chip--muted">{contact.key}</span>
+                          {isBase ? <span className="chip chip--accent">Base</span> : null}
+                          <span
+                            className={
+                              "chip " + (contact.is_active === 1 ? "chip--ok" : "chip--muted")
+                            }
+                          >
+                            {contact.is_active === 1 ? "Visible" : "Oculto"}
+                          </span>
+                        </div>
+                        <p className="contact-row__value">{contact.value}</p>
+                      </div>
+                      <div className="contact-row__actions">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Subir"
+                          disabled={index === 0 || busyId === contact.id}
+                          onClick={() => handleMoveContact(contact.id, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Bajar"
+                          disabled={index === contacts.length - 1 || busyId === contact.id}
+                          onClick={() => handleMoveContact(contact.id, 1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--sm"
+                          disabled={busyId === contact.id}
+                          onClick={() => handleToggleContact(contact)}
+                        >
+                          {contact.is_active === 1 ? "Ocultar" : "Mostrar"}
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--sm"
+                          onClick={() => setContactModal({ contact })}
+                        >
+                          Editar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-
               <div className="optional-fields">
-                <div className="button-row">
-                  <button type="button" className="button" disabled aria-disabled="true">
-                    Agregar campo
-                  </button>
-                </div>
                 <p className="optional-fields__label">Campos opcionales disponibles</p>
                 <div className="chips">
-                  {OPTIONAL_CONTACT_FIELDS.map((field) => (
-                    <span key={field} className="chip chip--muted">
-                      {field}
-                    </span>
-                  ))}
+                  {availableOptional.length === 0 ? (
+                    <span className="chip chip--muted">Todos agregados</span>
+                  ) : (
+                    availableOptional.map((field) => (
+                      <span key={field.key} className="chip chip--muted">
+                        {field.label}
+                      </span>
+                    ))
+                  )}
                 </div>
                 <p className="panel__note">
-                  Próxima tanda: modelo flexible de contactos. No se guardan campos adicionales
-                  en esta versión de solo lectura.
+                  Los cinco campos base siempre existen: se pueden editar u ocultar, nunca borrar.
+                  Los opcionales se agregan desde el catálogo y se ocultan sin eliminarse.
                 </p>
               </div>
             </Panel>
 
-            <Panel
-              title="Top 5 juegos favoritos"
-              subtitle="Agregado de favoritos de perfiles"
-            >
+            <Panel title="Top 5 juegos favoritos" subtitle="Agregado de favoritos de perfiles">
               {data.favorites.length === 0 ? (
                 <EmptyState
                   title="Sin favoritos registrados"
@@ -101,6 +321,85 @@ export function Content() {
             </Panel>
           </div>
 
+          <Panel title="Tarifas por jugador" subtitle="Precio por hora en ARS · editá y destacá una">
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th className="table__num">Jugadores</th>
+                    <th>Etiqueta</th>
+                    <th className="table__num">Por hora</th>
+                    <th>Destacada</th>
+                    <th className="table__num">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.pricing.map((tier) => (
+                    <PricingRow
+                      key={`${tier.player_count}:${tier.label}:${tier.hourly_price_ars}:${tier.is_featured}`}
+                      tier={tier}
+                      onSaved={reload}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="panel__note">
+              Solo una tarifa puede estar destacada. Al destacar otra, la anterior se desmarca
+              automáticamente. Las reservas históricas conservan su precio aplicado.
+            </p>
+          </Panel>
+
+          <Panel
+            title="Juegos del catálogo"
+            subtitle={data.games.length + " juegos cargados · edición y archivo"}
+            actions={
+              <button
+                type="button"
+                className="button button--primary button--sm"
+                onClick={() => setGameModal({ game: null })}
+              >
+                <span className="button__plus">+</span> Agregar juego
+              </button>
+            }
+          >
+            {data.games.length === 0 ? (
+              <EmptyState title="Sin juegos" hint="Agregá el primer juego del catálogo." />
+            ) : (
+              <div className="games-grid">
+                {data.games.map((game) => (
+                  <GameCard
+                    key={game.id}
+                    game={game}
+                    actions={
+                      <div className="game-card__actions-row">
+                        <button
+                          type="button"
+                          className="button button--sm"
+                          onClick={() => setGameModal({ game })}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="button button--sm button--danger"
+                          disabled={game.is_active === 0 || busyId === game.id}
+                          onClick={() => handleArchive(game)}
+                        >
+                          {busyId === game.id ? "Archivando..." : "Archivar"}
+                        </button>
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <p className="panel__note">
+              Archivar oculta el juego del sitio sin borrar la fila. El catálogo público se actualiza
+              al refrescar la página.
+            </p>
+          </Panel>
+
           <div className="grid-2">
             <Panel
               title="Alias de transferencia"
@@ -114,8 +413,7 @@ export function Content() {
                 />
               </div>
               <p className="panel__note">
-                MercadoPago no está implementado: el pago por transferencia se coordina
-                manualmente. La carga del alias llega con el admin completo de F2+.
+                MercadoPago no está implementado: el pago por transferencia se coordina manualmente.
               </p>
             </Panel>
 
@@ -132,60 +430,34 @@ export function Content() {
                   {"{alias}"} = {aliasLabel}
                 </span>
               </div>
-              {alias.length === 0 ? (
-                <p className="callout callout--warn">
-                  El alias está vacío: la plantilla lo muestra como "sin configurar" y la opción
-                  transferencia permanece deshabilitada.
-                </p>
-              ) : null}
             </Panel>
           </div>
-
-          <Panel title="Tarifas por jugador" subtitle="Precio por hora en ARS · movido desde Juegos">
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Jugadores</th>
-                    <th className="table__num">Por hora</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.pricing.map((tier) => (
-                    <tr key={tier.player_count}>
-                      <td>
-                        <span className="table__primary">{tier.label}</span>
-                        {tier.is_featured === 1 ? (
-                          <span className="chip chip--accent chip--inline">Destacada</span>
-                        ) : null}
-                      </td>
-                      <td className="table__num table__nowrap">{money(tier.hourly_price_ars)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="panel__note">
-              Las tarifas se guardan en pricing_tiers. La edición llega con el CMS (F2+); acá
-              solo se muestran los valores vigentes.
-            </p>
-          </Panel>
-
-          <Panel
-            title="Juegos del catálogo"
-            subtitle={data.games.length + " juegos cargados · solo lectura"}
-          >
-            <div className="games-grid">
-              {data.games.map((game) => (
-                <GameCard key={game.id} game={game} />
-              ))}
-            </div>
-            <p className="panel__note">
-              Las tarjetas de juego se mostrarán en el sitio público. La edición de textos,
-              imágenes y orden llega con el CMS de F2+.
-            </p>
-          </Panel>
         </Fragment>
+      ) : null}
+
+      {gameModal && data ? (
+        <GameFormModal
+          game={gameModal.game}
+          platforms={data.platforms}
+          defaultPlatformId={null}
+          onClose={() => setGameModal(null)}
+          onSaved={() => {
+            setGameModal(null);
+            reload();
+          }}
+        />
+      ) : null}
+
+      {contactModal ? (
+        <ContactFormModal
+          contact={contactModal.contact}
+          options={availableOptional}
+          onClose={() => setContactModal(null)}
+          onSaved={() => {
+            setContactModal(null);
+            reload();
+          }}
+        />
       ) : null}
     </div>
   );

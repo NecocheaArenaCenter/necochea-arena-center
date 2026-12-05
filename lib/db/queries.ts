@@ -656,3 +656,52 @@ export async function getUserAreaData(profileId: string): Promise<UserAreaData> 
   const favoriteGames = await getGamesByIds(favorites.map((favorite) => favorite.id));
   return { ...extras, favorites, favoriteGames, platforms, favoriteCounts, reservations };
 }
+
+export type SiteContact = {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  position: number;
+  isActive: boolean;
+};
+
+export async function getSiteContacts(): Promise<SiteContact[]> {
+  const database = getDatabase();
+  const result = await database.execute(
+    "SELECT id, key, label, value, position, is_active FROM site_contacts WHERE is_active = 1 ORDER BY position, key"
+  );
+  return result.rows.map((row) => ({
+    id: stringValue(row.id, "id"),
+    key: stringValue(row.key, "key"),
+    label: stringValue(row.label, "label"),
+    value: stringValue(row.value, "value"),
+    position: numberValue(row.position, "position"),
+    isActive: numberValue(row.is_active, "is_active") === 1,
+  }));
+}
+
+export type SiteSettingsData = {
+  openingTime: string;
+  closingTime: string;
+  slotDurationMinutes: number;
+  allowAdminExtraHours: boolean;
+  transferAlias: string;
+};
+
+export async function getSiteSettings(): Promise<SiteSettingsData> {
+  const database = getDatabase();
+  const result = await database.execute(
+    `SELECT opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours, transfer_alias
+       FROM site_settings WHERE id = 1`
+  );
+  const row = result.rows[0];
+  if (!row) throw new Error("Missing required NAC site settings in the database.");
+  return {
+    openingTime: stringValue(row.opening_time, "opening_time"),
+    closingTime: stringValue(row.closing_time, "closing_time"),
+    slotDurationMinutes: numberValue(row.slot_duration_minutes, "slot_duration_minutes"),
+    allowAdminExtraHours: numberValue(row.allow_admin_extra_hours, "allow_admin_extra_hours") === 1,
+    transferAlias: typeof row.transfer_alias === "string" ? row.transfer_alias : "",
+  };
+}

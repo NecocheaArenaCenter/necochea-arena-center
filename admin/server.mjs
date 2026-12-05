@@ -311,16 +311,20 @@ function overview(date) {
 function games() {
   const list = all(
     `SELECT id, title, tagline, genre, subgenre, average_match_duration, learning_curve,
-            official_tournaments, access_note, image_path, is_active, is_featured, position
+            official_tournaments, access_note, image_path, is_active, is_featured, position, updated_at
        FROM games ORDER BY position, title`
   );
   const platforms = all(`SELECT game_id, platform_id FROM game_platforms`);
-  const platformNames = new Map(all(`SELECT id, name FROM platforms ORDER BY position, name`).map((row) => [row.id, row.name]));
+  const platformRows = all(
+    `SELECT id, name, is_active, position, updated_at FROM platforms ORDER BY position, name`
+  );
+  const platformNames = new Map(platformRows.map((row) => [row.id, row.name]));
   const formats = all(`SELECT game_id, format FROM game_team_formats ORDER BY game_id, position`);
   const perspectives = all(`SELECT game_id, perspective FROM game_perspectives ORDER BY game_id, position`);
   return {
     games: list.map((game) => ({
       ...game,
+      platform_ids: platforms.filter((row) => row.game_id === game.id).map((row) => row.platform_id),
       platforms: platforms
         .filter((row) => row.game_id === game.id)
         .map((row) => platformNames.get(row.platform_id) ?? row.platform_id),
@@ -330,7 +334,7 @@ function games() {
     pricing: all(
       `SELECT player_count, label, hourly_price_ars, is_featured FROM pricing_tiers ORDER BY player_count`
     ),
-    platforms: all(`SELECT id, name, is_active FROM platforms ORDER BY position, name`),
+    platforms: platformRows,
   };
 }
 
@@ -386,19 +390,12 @@ function topFavorites(includeDemo) {
   ).map((row) => ({ game_id: row.game_id, title: row.title, count: Number(row.count) }));
 }
 
-// Contact values are currently hardcoded in app/page.tsx. They live here as a
-// read-only constant map so the admin can display them without parsing the JSX.
-const SITE_CONTACT = {
-  address: "Calle 71 N° 3178, Necochea, Buenos Aires",
-  hours: "Todos los días · 09:00 - 23:00",
-  instagram: "Próximamente (sin perfil publicado)",
-  whatsapp: "Próximamente (sin número publicado)",
-  map: "71 3178, Necochea (ver en Google Maps)",
-  phone: "2262-217319",
-  mapsQuery: "71 3178 Necochea",
-  mapsUrl: "https://maps.google.com/?q=71+3178+Necochea",
-  sourceNote: "Valores actuales fijos en app/page.tsx. Edición próximamente.",
-};
+function allContacts() {
+  return all(
+    `SELECT id, key, label, value, position, is_active, updated_at
+       FROM site_contacts ORDER BY position, key`
+  );
+}
 
 function content(includeDemo) {
   const catalog = games();
@@ -411,9 +408,623 @@ function content(includeDemo) {
               transfer_alias
          FROM site_settings WHERE id = 1`
     ),
-    contact: SITE_CONTACT,
+    contacts: allContacts(),
   };
 }
+
+// F7 content CMS: catalog, pricing and site contact writes. All writes run inside
+// BEGIN IMMEDIATE (WAL + busy_timeout are set on the connection) and commit before
+// responding so the public site sees them on the next request.
+const BASE_CONTACT_KEYS = ["address", "hours", "instagram", "whatsapp", "map"];
+const OPTIONAL_CONTACT_KEYS = [
+  "facebook",
+  "tiktok",
+  "email",
+  "youtube",
+  "discord",
+  "steam",
+  "x",
+];
+const LEARNING_CURVES = ["Baja", "Media", "Alta", "Muy alta", "Variable"];
+const CONTACT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function plainBody(body) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    fail(400, "El cuerpo debe ser un objeto JSON.");
+  }
+}
+
+function slugify(value) {
+  return (
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "item"
+  );
+}
+
+function uniqueSlug(table, base) {
+  let candidate = base;
+  let suffix = 2;
+  while (one(`SELECT id FROM ${table} WHERE id = ?`, candidate)) {
+    candidate = `${base}-${suffix}`;
+    suffix += 1;
+    if (suffix > 1000) throw new Error("No se pudo generar un identificador único.");
+  }
+  return candidate;
+}
+
+function routeId(raw) {
+  let id;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    fail(400, "Identificador inválido.");
+  }
+  if (id.length === 0 || id.length > 200) fail(400, "Identificador inválido.");
+  return id;
+}
+
+function booleanInt(value, field, fields) {
+  if (value === undefined || value === null) return undefined;
+  if (value === true || value === 1) return 1;
+  if (value === false || value === 0) return 0;
+  fields[field] = "Debe ser 0 o 1.";
+  return undefined;
+}
+
+function positivePosition(value, field, fields) {
+  if (value === undefined || value === null) return undefined;
+  if (!Number.isInteger(value) || value < 0) {
+    fields[field] = "La posición debe ser un entero mayor o igual a 0.";
+    return undefined;
+  }
+  return value;
+}
+
+function textField(body, name, label, fields, options = {}) {
+  const { required = false, max = 200, min = 1 } = options;
+  if (body[name] === undefined || body[name] === null) {
+    if (required) fields[name] = `${label} es obligatorio.`;
+    return undefined;
+  }
+  if (typeof body[name] !== "string") {
+    fields[name] = `${label} debe ser texto.`;
+    return undefined;
+  }
+  const value = body[name].trim();
+  if (required && value.length < min) {
+    fields[name] = `${label} es obligatorio.`;
+    return undefined;
+  }
+  if (value.length > max) {
+    fields[name] = `${label} no puede superar ${max} caracteres.`;
+    return undefined;
+  }
+  return value;
+}
+
+function stringArray(body, name, label, fields, options = {}) {
+  const { maxItems = 12, maxLength = 40 } = options;
+  if (body[name] === undefined || body[name] === null) return undefined;
+  if (!Array.isArray(body[name])) {
+    fields[name] = `${label} debe ser una lista.`;
+    return undefined;
+  }
+  const result = [];
+  for (const item of body[name]) {
+    if (typeof item !== "string" || item.trim().length === 0 || item.trim().length > maxLength) {
+      fields[name] = `${label} contiene un valor inválido.`;
+      return undefined;
+    }
+    result.push(item.trim());
+  }
+  if (result.length > maxItems) {
+    fields[name] = `${label} admite hasta ${maxItems} valores.`;
+    return undefined;
+  }
+  return result;
+}
+
+function validatePlatformBody(body, { partial }) {
+  plainBody(body);
+  const fields = {};
+  let name;
+  if (!partial || body.name !== undefined) {
+    if (typeof body.name !== "string" || body.name.trim().length === 0 || body.name.trim().length > 80) {
+      fields.name = "El nombre es obligatorio (máx. 80 caracteres).";
+    } else {
+      name = body.name.trim();
+    }
+  }
+  let id;
+  if (!partial && body.id !== undefined && body.id !== null && body.id !== "") {
+    if (typeof body.id !== "string" || !SLUG_RE.test(body.id)) {
+      fields.id = "El identificador debe ser un slug (a-z, 0-9, guiones).";
+    } else {
+      id = body.id;
+    }
+  }
+  const position = positivePosition(body.position, "position", fields);
+  const isActive = booleanInt(body.is_active, "is_active", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { name, id, position, isActive };
+}
+
+function validateGameBody(body, { partial }) {
+  plainBody(body);
+  const fields = {};
+  const title = textField(body, "title", "El título", fields, { required: !partial, max: 120 });
+  const tagline = textField(body, "tagline", "El eslogan", fields, { max: 160 });
+  const genre = textField(body, "genre", "El género", fields, { required: !partial, max: 60 });
+  const subgenre = textField(body, "subgenre", "El subgénero", fields, { max: 60 });
+  const average = textField(body, "average_match_duration", "La duración promedio", fields, { max: 40 });
+  const imagePath = textField(body, "image_path", "La ruta de imagen", fields, { max: 300 });
+  const accessNote = textField(body, "access_note", "La nota de acceso", fields, { max: 300 });
+  let id;
+  if (!partial && body.id !== undefined && body.id !== null && body.id !== "") {
+    if (typeof body.id !== "string" || !SLUG_RE.test(body.id)) {
+      fields.id = "El identificador debe ser un slug (a-z, 0-9, guiones).";
+    } else {
+      id = body.id;
+    }
+  }
+  let learningCurve;
+  if (!partial || body.learning_curve !== undefined) {
+    const value = body.learning_curve === undefined ? "Media" : body.learning_curve;
+    if (typeof value !== "string" || !LEARNING_CURVES.includes(value)) {
+      fields.learning_curve = `Curva inválida (${LEARNING_CURVES.join(", ")}).`;
+    } else {
+      learningCurve = value;
+    }
+  }
+  const official = booleanInt(body.official_tournaments, "official_tournaments", fields);
+  const isActive = booleanInt(body.is_active, "is_active", fields);
+  const isFeatured = booleanInt(body.is_featured, "is_featured", fields);
+  const position = positivePosition(body.position, "position", fields);
+  let platformIds;
+  if (!partial || body.platform_ids !== undefined) {
+    if (!Array.isArray(body.platform_ids) || body.platform_ids.length === 0) {
+      fields.platform_ids = "Elegí al menos una plataforma.";
+    } else {
+      const seen = new Set();
+      platformIds = [];
+      for (const value of body.platform_ids) {
+        if (typeof value !== "string" || value.length === 0 || value.length > 80) {
+          fields.platform_ids = "Hay una plataforma inválida.";
+          break;
+        }
+        if (seen.has(value)) continue;
+        seen.add(value);
+        platformIds.push(value);
+      }
+    }
+  }
+  const formats = stringArray(body, "formats", "Los formatos", fields);
+  const perspectives = stringArray(body, "perspectives", "Las perspectivas", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return {
+    id,
+    title,
+    tagline,
+    genre,
+    subgenre,
+    average,
+    imagePath,
+    accessNote,
+    learningCurve,
+    official,
+    isActive,
+    isFeatured,
+    position,
+    platformIds,
+    formats,
+    perspectives,
+  };
+}
+
+function validatePricingBody(body, { partial }) {
+  plainBody(body);
+  const fields = {};
+  let price;
+  if (!partial || body.hourly_price_ars !== undefined) {
+    if (!Number.isInteger(body.hourly_price_ars) || body.hourly_price_ars < 0) {
+      fields.hourly_price_ars = "El precio debe ser un entero mayor o igual a 0.";
+    } else {
+      price = body.hourly_price_ars;
+    }
+  }
+  const label = textField(body, "label", "La etiqueta", fields, { required: !partial, max: 60 });
+  const featured = booleanInt(body.is_featured, "is_featured", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { price, label, featured };
+}
+
+function validateContactBody(body, { partial }) {
+  plainBody(body);
+  const fields = {};
+  let key;
+  if (!partial) {
+    if (typeof body.key !== "string" || !CONTACT_KEY_RE.test(body.key)) {
+      fields.key = "La clave del campo es inválida.";
+    } else if (!BASE_CONTACT_KEYS.includes(body.key) && !OPTIONAL_CONTACT_KEYS.includes(body.key)) {
+      fields.key = "Campo no permitido.";
+    } else {
+      key = body.key;
+    }
+  }
+  const label = textField(body, "label", "La etiqueta", fields, { required: !partial, max: 60 });
+  const value = textField(body, "value", "El valor", fields, {
+    required: !partial,
+    min: partial ? 0 : 1,
+    max: 500,
+  });
+  const position = positivePosition(body.position, "position", fields);
+  const isActive = booleanInt(body.is_active, "is_active", fields);
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { key, label, value, position, isActive };
+}
+
+function platformById(id) {
+  return one(
+    `SELECT id, name, is_active, position, updated_at FROM platforms WHERE id = ?`,
+    id
+  );
+}
+
+function contactById(id) {
+  return one(
+    `SELECT id, key, label, value, position, is_active, updated_at FROM site_contacts WHERE id = ?`,
+    id
+  );
+}
+
+function contactByKey(key) {
+  return one(
+    `SELECT id, key, label, value, position, is_active, updated_at FROM site_contacts WHERE key = ?`,
+    key
+  );
+}
+
+function gameById(id) {
+  const game = one(`SELECT * FROM games WHERE id = ?`, id);
+  if (!game) return null;
+  const rows = all(`SELECT platform_id FROM game_platforms WHERE game_id = ?`, id);
+  const names = new Map(all(`SELECT id, name FROM platforms`).map((row) => [row.id, row.name]));
+  return {
+    ...game,
+    platform_ids: rows.map((row) => row.platform_id),
+    platforms: rows.map((row) => names.get(row.platform_id) ?? row.platform_id),
+    formats: all(`SELECT format FROM game_team_formats WHERE game_id = ? ORDER BY position`, id).map(
+      (row) => row.format
+    ),
+    perspectives: all(
+      `SELECT perspective FROM game_perspectives WHERE game_id = ? ORDER BY position`,
+      id
+    ).map((row) => row.perspective),
+  };
+}
+
+function assertPlatformsExist(platformIds) {
+  if (!platformIds) return;
+  for (const platformId of platformIds) {
+    if (!platformById(platformId)) {
+      fail(422, `La plataforma "${platformId}" no existe.`, {
+        platform_ids: `La plataforma "${platformId}" no existe.`,
+      });
+    }
+  }
+}
+
+function replaceGamePlatforms(id, platformIds) {
+  run(`DELETE FROM game_platforms WHERE game_id = ?`, id);
+  for (const platformId of platformIds) {
+    run(`INSERT INTO game_platforms (game_id, platform_id) VALUES (?, ?)`, id, platformId);
+  }
+}
+
+function replaceGameFormats(id, formats) {
+  run(`DELETE FROM game_team_formats WHERE game_id = ?`, id);
+  formats.forEach((format, position) => {
+    run(
+      `INSERT INTO game_team_formats (game_id, position, format) VALUES (?, ?, ?)`,
+      id,
+      position,
+      format
+    );
+  });
+}
+
+function replaceGamePerspectives(id, perspectives) {
+  run(`DELETE FROM game_perspectives WHERE game_id = ?`, id);
+  perspectives.forEach((perspective, position) => {
+    run(
+      `INSERT INTO game_perspectives (game_id, position, perspective) VALUES (?, ?, ?)`,
+      id,
+      position,
+      perspective
+    );
+  });
+}
+
+function createPlatformRecord(body) {
+  const input = validatePlatformBody(body, { partial: false });
+  const id = input.id ?? uniqueSlug("platforms", slugify(input.name));
+  try {
+    withWriteTransaction(() => {
+      const position =
+        input.position ??
+        Number(one(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM platforms`).next);
+      run(
+        `INSERT INTO platforms (id, name, is_active, position, updated_at) VALUES (?, ?, ?, ?, ?)`,
+        id,
+        input.name,
+        input.isActive ?? 1,
+        position,
+        nowIso()
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return platformById(id);
+}
+
+function updatePlatformRecord(id, body) {
+  const current = platformById(id);
+  if (!current) fail(404, `No existe la plataforma ${id}.`);
+  const input = validatePlatformBody(body, { partial: true });
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE platforms SET name = ?, is_active = ?, position = ?, updated_at = ? WHERE id = ?`,
+        input.name ?? current.name,
+        input.isActive ?? current.is_active,
+        input.position ?? current.position,
+        nowIso(),
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return platformById(id);
+}
+
+function createGameRecord(body) {
+  const input = validateGameBody(body, { partial: false });
+  const id = input.id ?? uniqueSlug("games", slugify(input.title));
+  assertPlatformsExist(input.platformIds);
+  try {
+    withWriteTransaction(() => {
+      const position =
+        input.position ??
+        Number(one(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM games`).next);
+      run(
+        `INSERT INTO games (
+           id, title, tagline, genre, subgenre, average_match_duration, learning_curve,
+           official_tournaments, access_note, image_path, is_active, is_featured, position, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        input.title,
+        input.tagline ?? "",
+        input.genre,
+        input.subgenre ?? "",
+        input.average ?? "",
+        input.learningCurve ?? "Media",
+        input.official ?? 0,
+        input.accessNote ?? null,
+        input.imagePath ?? "/images/games/placeholder.svg",
+        input.isActive ?? 1,
+        input.isFeatured ?? 0,
+        position,
+        nowIso()
+      );
+      replaceGamePlatforms(id, input.platformIds);
+      replaceGameFormats(id, input.formats ?? []);
+      replaceGamePerspectives(id, input.perspectives ?? []);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return gameById(id);
+}
+
+function updateGameRecord(id, body) {
+  const current = gameById(id);
+  if (!current) fail(404, `No existe el juego ${id}.`);
+  const input = validateGameBody(body, { partial: true });
+  assertPlatformsExist(input.platformIds);
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE games SET
+           title = ?, tagline = ?, genre = ?, subgenre = ?, average_match_duration = ?,
+           learning_curve = ?, official_tournaments = ?, access_note = ?, image_path = ?,
+           is_active = ?, is_featured = ?, position = ?, updated_at = ?
+         WHERE id = ?`,
+        input.title ?? current.title,
+        input.tagline ?? current.tagline,
+        input.genre ?? current.genre,
+        input.subgenre ?? current.subgenre,
+        input.average ?? current.average_match_duration,
+        input.learningCurve ?? current.learning_curve,
+        input.official ?? current.official_tournaments,
+        input.accessNote === undefined ? current.access_note : input.accessNote,
+        input.imagePath ?? current.image_path,
+        input.isActive ?? current.is_active,
+        input.isFeatured ?? current.is_featured,
+        input.position ?? current.position,
+        nowIso(),
+        id
+      );
+      if (input.platformIds) replaceGamePlatforms(id, input.platformIds);
+      if (input.formats) replaceGameFormats(id, input.formats);
+      if (input.perspectives) replaceGamePerspectives(id, input.perspectives);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return gameById(id);
+}
+
+function archiveGameRecord(id) {
+  const current = gameById(id);
+  if (!current) fail(404, `No existe el juego ${id}.`);
+  try {
+    withWriteTransaction(() => {
+      run(`UPDATE games SET is_active = 0, updated_at = ? WHERE id = ?`, nowIso(), id);
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return gameById(id);
+}
+
+function updatePricingRecord(playerCount, body) {
+  if (!Number.isInteger(playerCount) || playerCount < 1 || playerCount > 6) {
+    fail(400, "La cantidad de jugadores debe ser un entero entre 1 y 6.");
+  }
+  const current = one(
+    `SELECT player_count, label, hourly_price_ars, is_featured FROM pricing_tiers WHERE player_count = ?`,
+    playerCount
+  );
+  if (!current) fail(404, `No existe la tarifa para ${playerCount} jugador(es).`);
+  const input = validatePricingBody(body, { partial: true });
+  try {
+    withWriteTransaction(() => {
+      const featured = input.featured ?? current.is_featured;
+      if (featured === 1) {
+        run(
+          `UPDATE pricing_tiers SET is_featured = 0, updated_at = ?
+            WHERE is_featured = 1 AND player_count <> ?`,
+          nowIso(),
+          playerCount
+        );
+      }
+      run(
+        `UPDATE pricing_tiers SET label = ?, hourly_price_ars = ?, is_featured = ?, updated_at = ?
+          WHERE player_count = ?`,
+        input.label ?? current.label,
+        input.price ?? current.hourly_price_ars,
+        featured,
+        nowIso(),
+        playerCount
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return one(
+    `SELECT player_count, label, hourly_price_ars, is_featured FROM pricing_tiers WHERE player_count = ?`,
+    playerCount
+  );
+}
+
+function upsertContactRecord(body) {
+  const input = validateContactBody(body, { partial: false });
+  const existing = contactByKey(input.key);
+  try {
+    withWriteTransaction(() => {
+      if (existing) {
+        run(
+          `UPDATE site_contacts SET label = ?, value = ?, position = ?, is_active = ?, updated_at = ?
+            WHERE id = ?`,
+          input.label,
+          input.value,
+          input.position ?? existing.position,
+          input.isActive ?? existing.is_active,
+          nowIso(),
+          existing.id
+        );
+        return;
+      }
+      const id = randomUUID();
+      const position =
+        input.position ??
+        Number(one(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM site_contacts`).next);
+      run(
+        `INSERT INTO site_contacts (id, key, label, value, position, is_active, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        input.key,
+        input.label,
+        input.value,
+        position,
+        input.isActive ?? 1,
+        nowIso()
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return contactByKey(input.key);
+}
+
+function updateContactRecord(id, body) {
+  const current = contactById(id);
+  if (!current) fail(404, `No existe el contacto ${id}.`);
+  const input = validateContactBody(body, { partial: true });
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE site_contacts SET label = ?, value = ?, position = ?, is_active = ?, updated_at = ?
+          WHERE id = ?`,
+        input.label ?? current.label,
+        input.value ?? current.value,
+        input.position ?? current.position,
+        input.isActive ?? current.is_active,
+        nowIso(),
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return contactById(id);
+}
+
+function setContactActive(id, active) {
+  return updateContactRecord(id, { is_active: active });
+}
+
+function reorderContacts(body) {
+  plainBody(body);
+  if (!Array.isArray(body.order) || body.order.length === 0) {
+    fail(400, "Enviá el orden de los contactos.", { order: "Falta la lista de contactos." });
+  }
+  const ids = body.order;
+  for (const id of ids) {
+    if (typeof id !== "string" || id.length === 0) {
+      fail(400, "El orden contiene un identificador inválido.", { order: "Identificador inválido." });
+    }
+  }
+  try {
+    withWriteTransaction(() => {
+      ids.forEach((id, index) => {
+        if (!contactById(id)) fail(404, `No existe el contacto ${id}.`);
+        run(
+          `UPDATE site_contacts SET position = ?, updated_at = ? WHERE id = ?`,
+          index,
+          nowIso(),
+          id
+        );
+      });
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return allContacts();
+}
+
 
 const ROUTES = {
   "/api/health": () => ({
@@ -437,6 +1048,7 @@ const ROUTES = {
   "/api/reservations": (params) => reservationRows(params.date ?? todayISO()),
   "/api/boxes": (params) => boxRows(params.date ?? todayISO()),
   "/api/games": () => games(),
+  "/api/contacts": () => allContacts(),
   "/api/pricing": () =>
     all(
       `SELECT player_count, label, hourly_price_ars, is_featured
@@ -908,7 +1520,7 @@ function mapWriteError(error) {
   if (error instanceof HttpError) throw error;
   const kind = sqliteKind(error);
   if (kind === "busy") fail(503, "La base está ocupada; reintentá en unos segundos.");
-  if (kind !== "unknown") fail(422, "No se pudo guardar el cambio en la reserva.");
+  if (kind !== "unknown") fail(422, "No se pudo guardar el cambio.");
   throw error;
 }
 
@@ -1215,6 +1827,53 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  if (pathname === "/api/platforms") {
+    sendJson(response, 201, createPlatformRecord(body));
+    return;
+  }
+  let contentMatch = /^\/api\/platforms\/([^/]+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updatePlatformRecord(routeId(contentMatch[1]), body));
+    return;
+  }
+  if (pathname === "/api/games") {
+    sendJson(response, 201, createGameRecord(body));
+    return;
+  }
+  contentMatch = /^\/api\/games\/([^/]+)\/archive$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, archiveGameRecord(routeId(contentMatch[1])));
+    return;
+  }
+  contentMatch = /^\/api\/games\/([^/]+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updateGameRecord(routeId(contentMatch[1]), body));
+    return;
+  }
+  contentMatch = /^\/api\/pricing\/(\d+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updatePricingRecord(Number(contentMatch[1]), body));
+    return;
+  }
+  if (pathname === "/api/contacts") {
+    sendJson(response, 201, upsertContactRecord(body));
+    return;
+  }
+  if (pathname === "/api/contacts/reorder") {
+    sendJson(response, 200, reorderContacts(body));
+    return;
+  }
+  contentMatch = /^\/api\/contacts\/([^/]+)\/(activate|deactivate)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, setContactActive(routeId(contentMatch[1]), contentMatch[2] === "activate" ? 1 : 0));
+    return;
+  }
+  contentMatch = /^\/api\/contacts\/([^/]+)$/.exec(pathname);
+  if (contentMatch) {
+    sendJson(response, 200, updateContactRecord(routeId(contentMatch[1]), body));
+    return;
+  }
+
   fail(404, `Ruta desconocida: ${pathname}`);
 }
 
@@ -1282,6 +1941,17 @@ if (!process.env.VITEST) {
 
 export {
   createReservationRecord,
+  createPlatformRecord,
+  updatePlatformRecord,
+  createGameRecord,
+  updateGameRecord,
+  archiveGameRecord,
+  updatePricingRecord,
+  upsertContactRecord,
+  updateContactRecord,
+  setContactActive,
+  reorderContacts,
+  allContacts,
   validateCreateBody,
   prepareReservation,
   closeAdminDb,

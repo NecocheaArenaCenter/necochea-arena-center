@@ -3979,3 +3979,338 @@ a {
     padding: 14px 5% 26px;
   }
 }
+
+/* F6 user area: account logo, editable profile, attendance and panel */
+
+.brand__logo--account {
+  height: 30px;
+  width: auto;
+}
+
+@media (max-width: 680px) {
+  .brand__logo--account {
+    height: 26px;
+  }
+}
+
+/* Favorite cards become buttons that open the shared ficha. */
+.favorite-card__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.favorite-card__open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.profile-pending-note {
+  margin: 18px 0 0;
+  padding: 11px 13px;
+  border: 1px solid rgba(255, 193, 94, 0.35);
+  background: rgba(255, 193, 94, 0.06);
+  color: #ffcf7a;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.profile-pending-note b {
+  color: #ffe0a3;
+  font-weight: 700;
+}
+
+.profile-form {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.profile-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.profile-field {
+  display: grid;
+  gap: 7px;
+  color: #e2e4dd;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.profile-field--wide {
+  grid-column: 1 / -1;
+}
+
+.profile-field input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0;
+  outline: none;
+  background: #0a0d0b;
+  color: #f3f4ef;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  transition: border-color 160ms ease;
+}
+
+.profile-field input:focus {
+  border-color: var(--accent);
+}
+
+.profile-field input[aria-invalid="true"] {
+  border-color: #e07a7a;
+}
+
+.profile-field__hint {
+  color: #858b81;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.profile-field__hint b {
+  color: #c9cdc3;
+  font-weight: 700;
+}
+
+.profile-field__error {
+  color: #f0a3a3;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.profile-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Attendance */
+.reservation-player__attendance {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.attendance-pill--confirmed {
+  border-color: rgba(197, 244, 103, 0.45);
+  color: var(--accent);
+}
+
+.attendance-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attendance-button--active {
+  border-color: rgba(197, 244, 103, 0.5);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.attendance-button--active:hover:not(:disabled),
+.attendance-button--active:focus-visible {
+  background: rgba(197, 244, 103, 0.1);
+  outline: none;
+}
+
+.attendance-button--active:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.attendance-error {
+  color: #f0a3a3;
+  font-size: 9px;
+}
+
+/* Account panel over the home */
+.account-panel-backdrop {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  overflow-y: auto;
+  padding: 6vh 5vw;
+  background: rgba(3, 5, 4, 0.62);
+  backdrop-filter: blur(3px);
+  animation: auth-backdrop-in 200ms ease-out both;
+}
+
+.account-panel {
+  width: min(100%, 940px);
+  max-height: 88svh;
+  overflow-y: auto;
+  border: 1px solid rgba(197, 244, 103, 0.3);
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(197, 244, 103, 0.1), transparent 42%),
+    #101412;
+  box-shadow: 0 30px 110px rgba(0, 0, 0, 0.58);
+  animation: auth-dialog-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.account-panel__top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(12, 15, 13, 0.98);
+  backdrop-filter: blur(8px);
+}
+
+.account-panel__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #b7bcb1;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+}
+
+.account-panel__logo {
+  display: block;
+  height: 24px;
+  width: auto;
+}
+
+.account-panel__brand i {
+  width: 1px;
+  height: 12px;
+  display: inline-block;
+  background: var(--line);
+}
+
+.account-panel__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.account-panel__tab {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #9aa095;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.account-panel__tab:hover,
+.account-panel__tab:focus-visible {
+  color: var(--accent);
+  outline: none;
+}
+
+.account-panel__tab[aria-selected="true"] {
+  border-color: rgba(197, 244, 103, 0.45);
+  background: rgba(197, 244, 103, 0.08);
+  color: var(--accent);
+}
+
+.account-panel__close {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: #dce0d7;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.account-panel__close:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.account-panel__body {
+  padding: 26px 0 34px;
+}
+
+.account-panel .account-content {
+  width: auto;
+  margin: 0;
+  padding: 0 7%;
+}
+
+.account-panel .account-content h1 {
+  font-size: clamp(32px, 5vw, 48px);
+}
+
+.account-panel .account-content > .eyebrow {
+  margin-bottom: 16px;
+}
+
+.account-panel .reservations-content {
+  padding-top: 0;
+}
+
+@media (max-width: 680px) {
+  .profile-form__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-panel-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .account-panel {
+    width: 100%;
+    max-height: 100svh;
+    min-height: 100svh;
+    border: 0;
+  }
+
+  .account-panel__top {
+    min-height: 56px;
+    padding: 0 5%;
+    flex-wrap: wrap;
+  }
+
+  .account-panel__tabs {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 6px 0 10px;
+  }
+
+  .account-panel__body {
+    padding: 20px 0 30px;
+  }
+
+  .account-panel .account-content {
+    padding: 0 6%;
+  }
+}

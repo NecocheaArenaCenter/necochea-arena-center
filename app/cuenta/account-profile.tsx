@@ -1,0 +1,160 @@
+﻿"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import ProfileForm from "@/app/cuenta/profile-form";
+import FavoritesCarousel from "@/app/cuenta/favorites-carousel";
+import type { UserFavorite } from "@/lib/db/queries";
+import type { Game, Platform } from "@/lib/mock-db/types";
+
+type AccountProfileProps = {
+  profile: {
+    id: string;
+    username: string;
+    fullName: string;
+    phone: string;
+    email: string;
+    role: "user" | "admin";
+  };
+  address: string;
+  pendingEmail: string | null;
+  favorites: UserFavorite[];
+  favoriteGames: Game[];
+  platforms: Platform[];
+  favoriteCounts: Record<string, number>;
+  notice?: string;
+  onOpenReservations?: () => void;
+  onClose?: () => void;
+};
+
+export default function AccountProfile({
+  profile,
+  address,
+  pendingEmail,
+  favorites,
+  favoriteGames,
+  platforms,
+  favoriteCounts,
+  notice,
+  onOpenReservations,
+  onClose,
+}: AccountProfileProps) {
+  const [editing, setEditing] = useState(false);
+
+  const reservationsAction = onOpenReservations ? (
+    <button
+      className="button button--primary"
+      type="button"
+      onClick={onOpenReservations}
+    >
+      Ver mis reservas <span aria-hidden="true">↗</span>
+    </button>
+  ) : (
+    <Link className="button button--primary" href="/cuenta/reservas">
+      Ver mis reservas <span aria-hidden="true">↗</span>
+    </Link>
+  );
+
+  const homeAction = onClose ? (
+    <button className="button button--ghost" type="button" onClick={onClose}>
+      Volver al inicio <span aria-hidden="true">↗</span>
+    </button>
+  ) : (
+    <Link className="button button--ghost" href="/">
+      Volver al sitio <span aria-hidden="true">↗</span>
+    </Link>
+  );
+
+  return (
+    <section className="account-content">
+      <p className="eyebrow"><span className="status-dot" /> CUENTA NAC</p>
+      <h1>Hola, <span>{profile.username}</span>.</h1>
+      <p className="account-intro">
+        Tu cuenta está lista. Desde acá vas a poder organizar tus partidas en NAC.
+      </p>
+
+      {notice && (
+        <p className="auth-message auth-message--error" role="alert">{notice}</p>
+      )}
+
+      <div className="account-card">
+        <div className="account-card__top">
+          <div>
+            <span className="account-label">PERFIL</span>
+            <h2>{profile.fullName}</h2>
+          </div>
+          <span className={`role-badge ${profile.role === "admin" ? "role-badge--admin" : ""}`}>
+            {profile.role === "admin" ? "ADMINISTRADOR" : "JUGADOR"}
+          </span>
+        </div>
+
+        <dl className="profile-details">
+          <div><dt>Nick</dt><dd>{profile.username}</dd></div>
+          <div><dt>Correo</dt><dd>{profile.email}</dd></div>
+          <div><dt>Teléfono</dt><dd>{profile.phone}</dd></div>
+          <div><dt>Dirección</dt><dd>{address || "Sin dirección"}</dd></div>
+          <div><dt>Nombre completo</dt><dd>{profile.fullName}</dd></div>
+        </dl>
+
+        {pendingEmail && (
+          <p className="profile-pending-note" role="status">
+            Pediste cambiar tu correo a <b>{pendingEmail}</b>. Tu correo actual{" "}
+            <b>{profile.email}</b> sigue siendo el de inicio de sesión hasta que podamos
+            verificar el cambio.
+          </p>
+        )}
+
+        <div className="account-edit">
+          {editing ? (
+            <ProfileForm
+              username={profile.username}
+              fullName={profile.fullName}
+              phone={profile.phone}
+              email={profile.email}
+              address={address}
+              pendingEmail={pendingEmail}
+              onCancel={() => setEditing(false)}
+            />
+          ) : (
+            <>
+              <p>Actualizá tu nombre, teléfono, dirección, nick o correo.</p>
+              <button
+                className="button button--ghost"
+                type="button"
+                onClick={() => setEditing(true)}
+              >
+                Editar perfil
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <section className="account-favorites" aria-labelledby="account-favorites-title">
+        <h2 id="account-favorites-title">Tus juegos favoritos</h2>
+        <FavoritesCarousel
+          favorites={favorites}
+          games={favoriteGames}
+          platforms={platforms}
+          favoriteCounts={favoriteCounts}
+          favoriteProfileId={profile.id}
+        />
+      </section>
+
+      <div className="account-next">
+        <span className="account-label">
+          {profile.role === "admin" ? "PANEL ADMINISTRATIVO" : "PRÓXIMAMENTE"}
+        </span>
+        <p>
+          {profile.role === "admin"
+            ? "El acceso de administrador ya está reconocido. Las herramientas de gestión se incorporarán en la siguiente etapa."
+            : "Tus juegos favoritos ya se guardan desde la sección Juegos. En una próxima etapa vas a poder consultar tu historial de horas jugadas."}
+        </p>
+        <div className="account-actions">
+          {reservationsAction}
+          {homeAction}
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -327,20 +327,33 @@ export async function getUserFavorites(profileId: string): Promise<UserFavorite[
   }));
 }
 
-// `profiles` has no `address` column yet (future migration), so read it defensively.
-export async function getProfileAddress(profileId: string): Promise<string | undefined> {
+export type AccountExtras = {
+  address: string;
+  pendingEmail: string | null;
+};
+
+// `profiles.address` and `auth_accounts.pending_email` ship with migration 0005.
+export async function getAccountExtras(profileId: string): Promise<AccountExtras> {
   const database = getDatabase();
   const result = await database.execute({
-    sql: "SELECT * FROM profiles WHERE id = ?",
+    sql: `SELECT p.address, a.pending_email
+          FROM profiles p
+          LEFT JOIN auth_accounts a ON a.profile_id = p.id
+          WHERE p.id = ?`,
     args: [profileId],
   });
   const row = result.rows[0];
-  if (!row) return undefined;
+  if (!row) return { address: "", pendingEmail: null };
 
-  const address = row.address;
-  if (typeof address !== "string") return undefined;
-  return address.trim().length > 0 ? address : undefined;
+  const address = typeof row.address === "string" ? row.address : "";
+  const pendingEmail =
+    typeof row.pending_email === "string" && row.pending_email.length > 0
+      ? row.pending_email
+      : null;
+  return { address, pendingEmail };
 }
+
+export type AttendanceStatus = "pending" | "confirmed";
 
 export type UserReservationPlayer = {
   profileId: string | null;
@@ -348,6 +361,8 @@ export type UserReservationPlayer = {
   position: number;
   isOrganizer: boolean;
   isGuest: boolean;
+  attendanceStatus: AttendanceStatus;
+  attendanceRespondedAt?: string;
 };
 
 export type UserReservationBox = { id: string; side: "A" | "B"; number: number };
@@ -388,6 +403,15 @@ function reservationPaymentStatusValue(value: DatabaseValue): UserReservationPay
   return status;
 }
 
+function attendanceStatusValue(value: DatabaseValue): AttendanceStatus {
+  if (value === null || value === undefined) return "pending";
+  const status = stringValue(value, "attendance_status");
+  if (status !== "pending" && status !== "confirmed") {
+    throw new Error("A reservation player has an invalid attendance status in the database.");
+  }
+  return status;
+}
+
 function reservationPaymentMethodValue(value: DatabaseValue): UserReservationPaymentMethod {
   if (value === null) return null;
   const method = stringValue(value, "payment_method");
@@ -419,7 +443,8 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
 
   const [playerResult, boxResult] = await Promise.all([
     database.execute({
-      sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, rp.guest_name, p.username
+      sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, rp.guest_name,
+                   rp.attendance_status, rp.attendance_responded_at, p.username
             FROM reservation_players rp
             LEFT JOIN profiles p ON p.id = rp.profile_id
             WHERE rp.reservation_id IN (${placeholders})
@@ -452,6 +477,11 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
       position: numberValue(row.position, "position"),
       isOrganizer: false,
       isGuest,
+      attendanceStatus: attendanceStatusValue(row.attendance_status),
+      attendanceRespondedAt:
+        row.attendance_responded_at === null || row.attendance_responded_at === undefined
+          ? undefined
+          : stringValue(row.attendance_responded_at, "attendance_responded_at"),
     });
     playersByReservation.set(reservationId, players);
   }
@@ -471,10 +501,17 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
   return reservationResult.rows.map((row) => {
     const id = stringValue(row.id, "id");
     const organizerProfileId = stringValue(row.organizer_profile_id, "organizer_profile_id");
-    const players = (playersByReservation.get(id) ?? []).map((player) => ({
-      ...player,
-      isOrganizer: player.profileId !== null && player.profileId === organizerProfileId,
-    }));
+    const players = (playersByReservation.get(id) ?? []).map((player) => {
+      const isOrganizer =
+        player.profileId !== null && player.profileId === organizerProfileId;
+      return {
+        ...player,
+        isOrganizer,
+        // The organizer is always confirmed, even for new admin-created rows that
+        // only carry the column default, so admin code does not need to change.
+        attendanceStatus: isOrganizer ? "confirmed" : player.attendanceStatus,
+      } satisfies UserReservationPlayer;
+    });
 
     return {
       id,
@@ -497,4 +534,125 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
       viewerRole: organizerProfileId === profileId ? "organizer" : "guest",
     } satisfies UserReservation;
   });
+}
+export async function getPlatforms(): Promise<Platform[]> {
+  const database = getDatabase();
+  const result = await database.execute(
+    "SELECT id, name, is_active FROM platforms WHERE is_active = 1 ORDER BY position"
+  );
+  return result.rows.map((row) => ({
+    id: stringValue(row.id, "id"),
+    name: stringValue(row.name, "name"),
+    isActive: numberValue(row.is_active, "is_active") === 1,
+  }));
+}
+
+export async function getFavoriteCounts(): Promise<Record<string, number>> {
+  const database = getDatabase();
+  const result = await database.execute(
+    "SELECT game_id, COUNT(*) AS total FROM game_favorites GROUP BY game_id"
+  );
+  const counts: Record<string, number> = {};
+  for (const row of result.rows) {
+    counts[stringValue(row.game_id, "game_id")] = numberValue(row.total, "total");
+  }
+  return counts;
+}
+
+// Full ficha data for a set of games, preserving the caller's id order. Used by
+// the user area to open the same detail sheet the catalog renders.
+export async function getGamesByIds(ids: readonly string[]): Promise<Game[]> {
+  if (ids.length === 0) return [];
+  const database = getDatabase();
+  const placeholders = ids.map(() => "?").join(", ");
+  const [gameResult, platformResult, formatResult, perspectiveResult] = await Promise.all([
+    database.execute({
+      sql: `SELECT * FROM games WHERE id IN (${placeholders})`,
+      args: [...ids],
+    }),
+    database.execute({
+      sql: `SELECT game_id, platform_id FROM game_platforms WHERE game_id IN (${placeholders}) ORDER BY game_id`,
+      args: [...ids],
+    }),
+    database.execute({
+      sql: `SELECT game_id, format FROM game_team_formats WHERE game_id IN (${placeholders}) ORDER BY game_id, position`,
+      args: [...ids],
+    }),
+    database.execute({
+      sql: `SELECT game_id, perspective FROM game_perspectives WHERE game_id IN (${placeholders}) ORDER BY game_id, position`,
+      args: [...ids],
+    }),
+  ]);
+
+  const platformIdsByGame = new Map<string, string[]>();
+  for (const row of platformResult.rows) {
+    const gameId = stringValue(row.game_id, "game_id");
+    const platformIds = platformIdsByGame.get(gameId) ?? [];
+    platformIds.push(stringValue(row.platform_id, "platform_id"));
+    platformIdsByGame.set(gameId, platformIds);
+  }
+
+  const formatsByGame = new Map<string, string[]>();
+  for (const row of formatResult.rows) {
+    const gameId = stringValue(row.game_id, "game_id");
+    const formats = formatsByGame.get(gameId) ?? [];
+    formats.push(stringValue(row.format, "format"));
+    formatsByGame.set(gameId, formats);
+  }
+
+  const perspectivesByGame = new Map<string, string[]>();
+  for (const row of perspectiveResult.rows) {
+    const gameId = stringValue(row.game_id, "game_id");
+    const perspectives = perspectivesByGame.get(gameId) ?? [];
+    perspectives.push(stringValue(row.perspective, "perspective"));
+    perspectivesByGame.set(gameId, perspectives);
+  }
+
+  const byId = new Map<string, Game>();
+  for (const row of gameResult.rows) {
+    const id = stringValue(row.id, "id");
+    byId.set(id, {
+      id,
+      platformIds: platformIdsByGame.get(id) ?? [],
+      title: stringValue(row.title, "title"),
+      tagline: stringValue(row.tagline, "tagline"),
+      genre: stringValue(row.genre, "genre"),
+      subgenre: stringValue(row.subgenre, "subgenre"),
+      teamFormats: formatsByGame.get(id) ?? [],
+      averageMatchDuration: stringValue(row.average_match_duration, "average_match_duration"),
+      perspectives: perspectivesByGame.get(id) ?? [],
+      learningCurve: learningCurveValue(row.learning_curve),
+      officialTournaments: numberValue(row.official_tournaments, "official_tournaments") === 1,
+      accessNote: nullableStringValue(row.access_note, "access_note"),
+      imagePath: stringValue(row.image_path, "image_path"),
+      isActive: numberValue(row.is_active, "is_active") === 1,
+      isFeatured: numberValue(row.is_featured, "is_featured") === 1,
+    });
+  }
+
+  return ids
+    .map((id) => byId.get(id))
+    .filter((game): game is Game => game !== undefined);
+}
+
+export type UserAreaData = {
+  address: string;
+  pendingEmail: string | null;
+  favorites: UserFavorite[];
+  favoriteGames: Game[];
+  platforms: Platform[];
+  favoriteCounts: Record<string, number>;
+  reservations: UserReservation[];
+};
+
+export async function getUserAreaData(profileId: string): Promise<UserAreaData> {
+  const [extras, favorites, platforms, favoriteCounts, reservations] = await Promise.all([
+    getAccountExtras(profileId),
+    getUserFavorites(profileId),
+    getPlatforms(),
+    getFavoriteCounts(),
+    getUserReservations(profileId),
+  ]);
+  const favoriteGames = await getGamesByIds(favorites.map((favorite) => favorite.id));
+  return { ...extras, favorites, favoriteGames, platforms, favoriteCounts, reservations };
 }

@@ -52,4 +52,5 @@ export async function toggleGameFavoriteAction(formData: FormData) {
   }
 
   revalidatePath("/");
+  revalidatePath("/cuenta");
 }

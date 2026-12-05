@@ -5,7 +5,7 @@ import AuthDialog from "@/app/auth-dialog";
 import BookingCalendarLoader from "@/app/booking-calendar-loader";
 import GameCatalog from "@/app/game-catalog";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { getCatalogData } from "@/lib/db/queries";
+import { getCatalogData, getUserAreaData } from "@/lib/db/queries";
 
 function formatPrice(amount: number) {
   return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
@@ -28,6 +28,7 @@ export default function Home() {
 async function HomeContent() {
   await connection();
   const [catalog, profile] = await Promise.all([getCatalogData(), getCurrentProfile()]);
+  const userArea = profile ? await getUserAreaData(profile.id) : null;
   const { platforms, games, favorites, pricing: prices } = catalog;
 
   return (
@@ -50,7 +51,7 @@ async function HomeContent() {
           <a href="#precios">Precios</a>
           <a href="#contacto">Contacto</a>
         </nav>
-        <AuthDialog profile={profile ? { username: profile.username } : null} />
+        <AuthDialog profile={profile} userArea={userArea} />
       </header>
 
       <main>

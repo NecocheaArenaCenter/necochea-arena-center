@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useActionState } from "react";
 import { signInAction, signUpAction, type AuthFormState } from "@/app/auth/actions";
@@ -170,8 +171,14 @@ export default function AuthForm({
     <main className="auth-page">
       <header className="auth-header">
         <Link className="brand" href="/" aria-label="Necochea Arena Center, inicio">
-          <span className="brand__mark">N<span>A</span>C</span>
-          <span className="brand__name">NECOCHEA<br />ARENA CENTER</span>
+          <Image
+            className="brand__logo brand__logo--account"
+            src="/images/logo-nac.png"
+            alt="Necochea Arena Center"
+            width={2156}
+            height={729}
+            sizes="(max-width: 680px) 120px, 150px"
+          />
         </Link>
         <Link className="auth-back-link" href="/">Volver al sitio <span aria-hidden="true">↗</span></Link>
       </header>

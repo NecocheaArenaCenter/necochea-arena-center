@@ -1,31 +1,37 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import AccountPanel from "@/app/cuenta/account-panel";
 import AuthForm from "@/app/auth-form";
 import { OPEN_AUTH_DIALOG_EVENT } from "@/app/auth-dialog-events";
+import type { UserAreaData } from "@/lib/db/queries";
+import type { CurrentProfile } from "@/lib/auth/session";
 
 type AuthMode = "login" | "register";
 
+type AccountTab = "perfil" | "reservas";
+
 type AuthDialogProps = {
-  profile: { username: string } | null;
+  profile: CurrentProfile | null;
+  userArea: UserAreaData | null;
 };
 
-const ACCOUNT_LINKS = [
-  { label: "Reservas", href: "/cuenta/reservas" },
-  { label: "Perfil", href: "/cuenta" },
-] as const;
+const ACCOUNT_TABS: ReadonlyArray<{ label: string; tab: AccountTab }> = [
+  { label: "Perfil", tab: "perfil" },
+  { label: "Reservas", tab: "reservas" },
+];
 
 function getMenuItems(menu: HTMLElement | null) {
   if (!menu) return [];
   return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 }
 
-export default function AuthDialog({ profile }: AuthDialogProps) {
+export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<AccountTab | null>(null);
   const [mode, setMode] = useState<AuthMode>("login");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -160,6 +166,16 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
     setIsMenuOpen((open) => !open);
   }
 
+  function openPanel(tab: AccountTab) {
+    setIsMenuOpen(false);
+    setPanelTab(tab);
+  }
+
+  function closePanel() {
+    setPanelTab(null);
+    triggerRef.current?.focus();
+  }
+
   function handleMenuEscapeAndTab(event: ReactKeyboardEvent<HTMLElement>) {
     if (!isMenuOpen) return false;
 
@@ -268,16 +284,16 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
               aria-label="Cuenta"
               onKeyDown={onMenuListKeyDown}
             >
-              {ACCOUNT_LINKS.map((item) => (
-                <Link
-                  key={item.href}
+              {ACCOUNT_TABS.map((item) => (
+                <button
+                  key={item.tab}
                   className="account-menu__item"
+                  type="button"
                   role="menuitem"
-                  href={item.href}
-                  onClick={() => setIsMenuOpen(false)}
+                  onClick={() => openPanel(item.tab)}
                 >
                   {item.label}
-                </Link>
+                </button>
               ))}
             </div>
           )}
@@ -340,6 +356,15 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
           </section>
         </div>,
         document.body
+      )}
+
+      {panelTab && profile && userArea && (
+        <AccountPanel
+          initialTab={panelTab}
+          onClose={closePanel}
+          profile={profile}
+          userArea={userArea}
+        />
       )}
     </>
   );

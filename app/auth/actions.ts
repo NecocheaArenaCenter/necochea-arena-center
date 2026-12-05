@@ -79,6 +79,16 @@ export async function signUpAction(
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
   const passwordHash = await createPasswordHash(password);
   const database = getDatabase();
+
+  // The global unique index (migration 0005) covers demo and real nicks alike.
+  const usernameOwner = await database.execute({
+    sql: "SELECT 1 FROM profiles WHERE lower(username) = ? LIMIT 1",
+    args: [username],
+  });
+  if (usernameOwner.rows.length > 0) {
+    return { error: "Ese nick ya está en uso. Elegí otro." };
+  }
+
   const transaction = await database.transaction("write");
 
   try {
@@ -103,7 +113,10 @@ export async function signUpAction(
   } catch (error) {
     if (!transaction.closed) await transaction.rollback();
     const message = errorText(error);
-    if (message.includes("profiles.username")) {
+    if (
+      message.includes("profiles.username") ||
+      message.includes("profiles_username_global")
+    ) {
       return { error: "Ese nick ya está en uso. Elegí otro." };
     }
     if (message.includes("auth_accounts.email")) {

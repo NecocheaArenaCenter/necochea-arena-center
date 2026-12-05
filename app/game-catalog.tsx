@@ -1,9 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
-import { OPEN_AUTH_DIALOG_EVENT } from "@/app/auth-dialog-events";
-import { toggleGameFavoriteAction } from "@/app/favorites/actions";
+import { useState } from "react";
+import GameDetailDialog from "@/app/game-detail-dialog";
+import GameFavoriteButton from "@/app/game-favorite-button";
 import type { Game, GameFavorite, Platform } from "@/lib/mock-db/types";
 
 type GameCatalogProps = {
@@ -35,46 +35,6 @@ function GameCardArtwork({ game, sizes, alt = "" }: GameCardArtworkProps) {
   );
 }
 
-type GameFavoriteButtonProps = {
-  game: Game;
-  count: number;
-  isFavorite: boolean;
-  favoriteProfileId: string | null;
-  variant?: "card" | "detail";
-};
-
-function GameFavoriteButton({
-  game,
-  count,
-  isFavorite,
-  favoriteProfileId,
-  variant = "card",
-}: GameFavoriteButtonProps) {
-  const isEnabled = favoriteProfileId !== null;
-  const favoriteCountLabel = `${count} ${count === 1 ? "favorito" : "favoritos"}`;
-
-  return (
-    <form action={toggleGameFavoriteAction}>
-      <input type="hidden" name="gameId" value={game.id} />
-      <button
-        className={`game-favorite-button${isFavorite ? " is-favorite" : ""}${variant === "detail" ? " game-favorite-button--detail" : ""}`}
-        type="submit"
-        aria-label={
-          isEnabled
-            ? `${isFavorite ? "Quitar" : "Agregar"} ${game.title} ${isFavorite ? "de" : "a"} favoritos. ${favoriteCountLabel}`
-            : `Los favoritos de ${game.title} todavía no están disponibles. ${favoriteCountLabel}`
-        }
-        aria-pressed={isFavorite}
-        disabled={!isEnabled}
-        title={isEnabled ? undefined : "Ingresá para guardar tus juegos favoritos"}
-      >
-        <span aria-hidden="true">{isFavorite ? "♥" : "♡"}</span>
-        <span>{count}</span>
-      </button>
-    </form>
-  );
-}
-
 export default function GameCatalog({
   games,
   platforms,
@@ -83,7 +43,6 @@ export default function GameCatalog({
 }: GameCatalogProps) {
   const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
-  const gameDialogRef = useRef<HTMLDialogElement>(null);
   const favoriteCounts = new Map<string, number>();
 
   for (const favorite of favorites) {
@@ -121,19 +80,6 @@ export default function GameCatalog({
 
   function openGameDetails(gameId: string) {
     setSelectedGameId(gameId);
-
-    if (!gameDialogRef.current?.open) {
-      gameDialogRef.current?.showModal();
-    }
-  }
-
-  function closeGameDetails() {
-    gameDialogRef.current?.close();
-  }
-
-  function openLoginFromGameDetails() {
-    closeGameDetails();
-    window.dispatchEvent(new Event(OPEN_AUTH_DIALOG_EVENT));
   }
 
   return (
@@ -277,114 +223,14 @@ export default function GameCatalog({
         )}
       </div>
 
-      <dialog
-        className="game-detail-dialog"
-        ref={gameDialogRef}
-        aria-labelledby="game-detail-title"
+      <GameDetailDialog
+        game={selectedGame ?? null}
+        platforms={platforms}
+        favoriteCount={selectedGame ? favoriteCounts.get(selectedGame.id) ?? 0 : 0}
+        isFavorite={selectedGame ? isGameFavorited(selectedGame.id) : false}
+        favoriteProfileId={favoriteProfileId}
         onClose={() => setSelectedGameId(null)}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) {
-            closeGameDetails();
-          }
-        }}
-      >
-        {selectedGame && (
-          <article className="game-detail-card">
-            <div className="game-detail-card__artwork">
-              <GameCardArtwork
-                game={selectedGame}
-                sizes="(max-width: 680px) 100vw, 320px"
-                alt={`Portada de ${selectedGame.title}`}
-              />
-            </div>
-
-            <div className="game-detail-card__content">
-              <header className="game-detail-card__heading">
-                <div className="game-detail-card__heading-copy">
-                  <p className="eyebrow">FICHA DEL JUEGO</p>
-                  <div className="game-detail-card__title-row">
-                    <h3 id="game-detail-title">{selectedGame.title}</h3>
-                    <GameFavoriteButton
-                      game={selectedGame}
-                      count={favoriteCounts.get(selectedGame.id) ?? 0}
-                      isFavorite={isGameFavorited(selectedGame.id)}
-                      favoriteProfileId={favoriteProfileId}
-                      variant="detail"
-                    />
-                  </div>
-                  <p className="game-detail-card__tagline">{selectedGame.tagline}</p>
-                </div>
-                <button
-                  className="game-detail-card__close"
-                  type="button"
-                  aria-label={`Cerrar ficha de ${selectedGame.title}`}
-                  onClick={closeGameDetails}
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
-              </header>
-
-              <dl className="game-detail-grid">
-                <div>
-                  <dt>Plataforma</dt>
-                  <dd>
-                    {platforms
-                      .filter((platform) => selectedGame.platformIds.includes(platform.id))
-                      .map((platform) => platform.name)
-                      .join(" · ")}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Género</dt>
-                  <dd>{selectedGame.genre}</dd>
-                </div>
-                <div>
-                  <dt>Subgénero</dt>
-                  <dd>{selectedGame.subgenre}</dd>
-                </div>
-                <div>
-                  <dt>Formato de equipos</dt>
-                  <dd>{selectedGame.teamFormats.join(" · ")}</dd>
-                </div>
-                <div>
-                  <dt>Duración promedio</dt>
-                  <dd>{selectedGame.averageMatchDuration}</dd>
-                </div>
-                <div>
-                  <dt>Perspectiva</dt>
-                  <dd>{selectedGame.perspectives.join(" · ")}</dd>
-                </div>
-                <div>
-                  <dt>Curva de aprendizaje</dt>
-                  <dd>{selectedGame.learningCurve}</dd>
-                </div>
-                <div>
-                  <dt>Torneos oficiales</dt>
-                  <dd>{selectedGame.officialTournaments ? "Sí" : "No"}</dd>
-                </div>
-              </dl>
-
-              {selectedGame.accessNote && (
-                <p className="game-detail-card__note">
-                  <strong>Importante:</strong> {selectedGame.accessNote}
-                </p>
-              )}
-
-              <div className="game-detail-card__actions">
-                <button
-                  className="game-detail-card__cta"
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={openLoginFromGameDetails}
-                >
-                  Quiero jugar <span aria-hidden="true">↗</span>
-                </button>
-                <p>Ingresá o creá tu cuenta para organizar tu partida.</p>
-              </div>
-            </div>
-          </article>
-        )}
-      </dialog>
+      />
     </>
   );
 }

@@ -39,6 +39,11 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
     function openLoginDialog() {
       if (isAuthenticated) {
         setIsMenuOpen(false);
+        // Logged-in users must not see the login dialog. The catalog Quiero jugar
+        // action routes them to the reservation section instead.
+        if (window.location.hash !== "#reservas") {
+          window.location.hash = "reservas";
+        }
         return;
       }
 
@@ -247,7 +252,8 @@ export default function AuthDialog({ profile }: AuthDialogProps) {
             onClick={toggleMenu}
             onKeyDown={onTriggerKeyDown}
           >
-            {profile.username} <span aria-hidden="true">▾</span>
+            <span className="account-menu__label">{profile.username}</span>
+            <span className="account-menu__caret" aria-hidden="true">▾</span>
           </button>
 
           {isMenuOpen && (

@@ -2225,12 +2225,15 @@ a {
   cursor: pointer;
 }
 
-.account-menu__trigger > span {
-  flex: 0 0 auto;
+.account-menu__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.account-menu__caret {
+  flex: 0 0 auto;
 }
 
 .account-menu__list {

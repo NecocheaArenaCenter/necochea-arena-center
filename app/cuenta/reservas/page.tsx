@@ -45,6 +45,11 @@ function formatPrice(amount: number) {
   return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
 }
 
+function formatEndDate(reservation: UserReservation) {
+  if (reservation.endDate === reservation.date) return "";
+  return " - hasta " + formatReservationDate(reservation.endDate);
+}
+
 export default function ReservationsPage() {
   return (
     <Suspense fallback={<main className="account-page"><p>Cargando tus reservas...</p></main>}>
@@ -107,7 +112,7 @@ async function ReservationsContent() {
                     <div>
                       <h2>{formatReservationDate(reservation.date)}</h2>
                       <p className="reservation-card__time">
-                        {reservation.startTime}–{reservation.endTime}
+                        {reservation.startTime}–{reservation.endTime}{formatEndDate(reservation)}
                       </p>
                     </div>
                     <span className={`reservation-role reservation-role--${reservation.viewerRole}`}>

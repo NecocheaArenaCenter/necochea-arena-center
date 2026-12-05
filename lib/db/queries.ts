@@ -328,6 +328,7 @@ export type UserReservation = {
   paymentStatus: "pending" | "approved" | "rejected" | "expired" | "refunded" | "partially_refunded";
   paymentMethod: "cash" | "transfer" | "mercadopago" | null;
   totalPriceArs: number;
+  endDate: string;
   boxes: UserReservationBox[];
   players: UserReservationPlayer[];
   viewerRole: "organizer" | "guest";
@@ -360,6 +361,9 @@ function reservationPaymentMethodValue(value: DatabaseValue): UserReservationPay
   return method;
 }
 
+// User-scoped read: membership (organizer or listed player) is the access rule for a
+// participant-owned reservations. `visibility` governs the public calendar, not a
+// participant-owned booking, so it is intentionally not filtered here.
 export async function getUserReservations(profileId: string): Promise<UserReservation[]> {
   const database = getDatabase();
   const reservationResult = await database.execute({
@@ -436,6 +440,10 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
       endTime: stringValue(row.end_time, "end_time"),
       durationHours: numberValue(row.duration_hours, "duration_hours"),
       organizerProfileId,
+      endDate:
+        typeof row.end_date === "string" && row.end_date.length > 0
+          ? row.end_date
+          : stringValue(row.date, "date"),
       organizerUsername: stringValue(row.organizer_username, "organizer_username"),
       status: reservationStatusValue(row.status),
       paymentStatus: reservationPaymentStatusValue(row.payment_status),

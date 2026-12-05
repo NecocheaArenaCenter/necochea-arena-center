@@ -33,6 +33,7 @@ export default function FavoritesCarousel({ favorites }: FavoritesCarouselProps)
           type="button"
           onClick={() => scrollTrack(-1)}
           aria-label="Ver favoritos anteriores"
+          title="Ver favoritos anteriores"
         >
           ←
         </button>
@@ -40,6 +41,7 @@ export default function FavoritesCarousel({ favorites }: FavoritesCarouselProps)
           type="button"
           onClick={() => scrollTrack(1)}
           aria-label="Ver más favoritos"
+          title="Ver más favoritos"
         >
           →
         </button>

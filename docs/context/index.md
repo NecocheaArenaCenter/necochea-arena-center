@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 status: active
 description: Hub de navegación de la documentación técnica por áreas del proyecto NAC.
 tags: [context, index, navigation]
-version: 1.3
+version: 1.4
 ---
 
 # Context Index — Necochea Arena Center
@@ -18,6 +18,7 @@ flujo general y trabajo todavía pendiente; no pretende documentar cada archivo.
 | [mock-data-slice.md](mock-data-slice.md) | Modelo de datos y fixtures de simulación. |
 | [plan-phases.md](../plan-phases.md) | Plan por fases: reservas, admin separado y caché LAN. |
 | [design/reservations-backend.md](../design/reservations-backend.md) | Diseño del backend de reservas, API, pagos y cierre diario. |
+| [design/messages.md](../design/messages.md) | Catálogo de mensajes, placeholders y mensajes por reserva (F15). |
 | [database-schema.md](../design/database-schema.md) | Referencia del esquema, ERD por dominio y revisión de diseño de la base. |
 | [design/admin-program.md](../design/admin-program.md) | Programa de administración (F2): opciones de arquitectura, outbox, API y correo. |
 | [ops/pc-hosting.md](../ops/pc-hosting.md) | Runbook de self-hosting en la PC: túnel, dominio, backups y cutover. |

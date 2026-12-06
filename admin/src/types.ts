@@ -5,7 +5,8 @@ export type Screen =
   | "games"
   | "content"
   | "users"
-  | "closures";
+  | "closures"
+  | "messages";
 
 export type ReservationStatus =
   | "pending_payment"
@@ -374,10 +375,11 @@ export interface ContactInput {
 }
 
 export interface SettingsInput {
-  opening_time: string;
-  closing_time: string;
-  slot_duration_minutes: number;
-  allow_admin_extra_hours: number;
+  opening_time?: string;
+  closing_time?: string;
+  slot_duration_minutes?: number;
+  allow_admin_extra_hours?: number;
+  transfer_alias?: string;
 }
 
 export interface CreateUserInput {
@@ -386,4 +388,44 @@ export interface CreateUserInput {
   phone: string;
   email: string;
   password: string;
+}
+
+export type MessageChannel = "email" | "copy";
+
+export interface MessageTemplate {
+  id: string;
+  key: string;
+  category: string;
+  name: string;
+  channel: MessageChannel;
+  subject: string | null;
+  body: string;
+  placeholders: string;
+  is_active: number;
+  position: number;
+  updated_at: string;
+}
+
+export interface ReservationMessage {
+  recipient_type: "organizer" | "player";
+  recipient_profile_id: string | null;
+  recipient_name: string;
+  channel: MessageChannel;
+  subject: string | null;
+  body: string;
+}
+
+export interface ReservationMessagesPayload {
+  reservation_id: string;
+  date: string;
+  end_date: string;
+  start_time: string;
+  end_time: string;
+  amount_ars: number;
+  alias: string;
+  alias_configured: boolean;
+  organizer: string;
+  registered_players: string[];
+  guest_names: string[];
+  messages: ReservationMessage[];
 }

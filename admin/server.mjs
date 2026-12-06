@@ -14,13 +14,14 @@ import {
   summarizeFreeBoxes,
   CONTIGUITY_WARNING,
 } from "../lib/reservations/allocation.mjs";
+import { generateReservationMessages } from "../lib/messages/generation.mjs";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
-const ADMIN_API_VERSION = "f14";
+const ADMIN_API_VERSION = "f15";
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -1005,8 +1006,18 @@ function validateSettingsBody(body, { partial = false } = {}) {
     }
   }
   const extra = booleanInt(body.allow_admin_extra_hours, "allow_admin_extra_hours", fields);
+  let alias;
+  if (body.transfer_alias !== undefined) {
+    if (typeof body.transfer_alias !== "string") {
+      fields.transfer_alias = "El alias debe ser texto.";
+    } else if (body.transfer_alias.trim().length > 100) {
+      fields.transfer_alias = "El alias no puede superar los 100 caracteres.";
+    } else {
+      alias = body.transfer_alias.trim();
+    }
+  }
   if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
-  return { opening, closing, slot, extra };
+  return { opening, closing, slot, extra, alias };
 }
 
 function updateSettingsRecord(body) {
@@ -1016,6 +1027,7 @@ function updateSettingsRecord(body) {
   const closing = input.closing ?? current.closing_time;
   const slot = input.slot ?? current.slot_duration_minutes;
   const extra = input.extra ?? current.allow_admin_extra_hours;
+  const alias = input.alias ?? current.transfer_alias;
   if (opening >= closing) {
     fail(400, "Datos inválidos.", {
       closing_time: "El cierre debe ser posterior a la apertura.",
@@ -1026,12 +1038,13 @@ function updateSettingsRecord(body) {
       run(
         `UPDATE site_settings
             SET opening_time = ?, closing_time = ?, slot_duration_minutes = ?,
-                allow_admin_extra_hours = ?
+                allow_admin_extra_hours = ?, transfer_alias = ?
           WHERE id = 1`,
         opening,
         closing,
         slot,
-        extra
+        extra,
+        alias
       );
       // The hours contact is derived: keep its cached text in sync so any
       // consumer that reads the row directly sees the same schedule.
@@ -1720,6 +1733,7 @@ const ROUTES = {
               transfer_alias
          FROM site_settings WHERE id = 1`
     ),
+  "/api/messages": () => listMessageTemplates(),
 };
 function settingsRow() {
   const settings = one(
@@ -1728,6 +1742,27 @@ function settingsRow() {
   );
   if (!settings) throw new Error("La tabla site_settings no tiene la fila id = 1.");
   return settings;
+}
+
+function listMessageTemplates() {
+  return all(
+    `SELECT id, key, category, name, channel, subject, body, placeholders, is_active, position,
+            updated_at
+       FROM message_templates
+      ORDER BY CASE category WHEN 'cuenta' THEN 0 WHEN 'reservas' THEN 1 ELSE 2 END,
+               position, key`
+  );
+}
+
+function reservationMessages(id) {
+  const reservation = reservationById(id);
+  if (!reservation) fail(404, "No existe la reserva.");
+  const settings = settingsRow();
+  return generateReservationMessages({
+    reservation,
+    templates: listMessageTemplates().filter((template) => template.is_active === 1),
+    alias: settings.transfer_alias,
+  });
 }
 
 function findProfile(username) {
@@ -2807,6 +2842,11 @@ function handleGet(url, response) {
     sendJson(response, 200, availabilityFor(date, start, duration, teamSize));
     return;
   }
+  const messagesMatch = /^\/api\/reservations\/([^/]+)\/messages$/.exec(url.pathname);
+  if (messagesMatch) {
+    sendJson(response, 200, reservationMessages(routeId(messagesMatch[1])));
+    return;
+  }
   const handler = ROUTES[url.pathname];
   if (!handler) {
     sendJson(response, 404, { error: `Ruta desconocida: ${url.pathname}` });
@@ -3078,6 +3118,8 @@ export {
   updateExpenseRecord,
   deleteExpenseRecord,
   updateSettingsRecord,
+  listMessageTemplates,
+  reservationMessages,
   createUserRecord,
   listProfiles,
   resetUserPasswordRecord,

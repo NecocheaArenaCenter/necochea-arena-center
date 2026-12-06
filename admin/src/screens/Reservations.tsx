@@ -8,7 +8,9 @@ import {
   fetchProfiles,
   fetchReservations,
   fetchReservationsRange,
+  fetchReservationMessages,
 } from "../api";
+import { CopyButton } from "../components/CopyButton";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Modal } from "../components/Modal";
@@ -422,6 +424,7 @@ function ReservationDetailModal({
     >
       <ReservationDetail row={current} />
       <ReservationRoster row={current} onAddPlayer={setAddPosition} />
+      <ReservationMessages reservationId={current.id} />
       {addPosition !== null ? (
         <AddPlayerForm
           reservationId={current.id}
@@ -485,6 +488,61 @@ function ReservationDetailModal({
     </Modal>
   );
 }
+function ReservationMessages({ reservationId }: { reservationId: string }) {
+  const { data, loading, error } = useApi(
+    () => fetchReservationMessages(reservationId),
+    [reservationId]
+  );
+
+  if (loading) {
+    return <p className="detail-muted">Generando mensajes...</p>;
+  }
+  if (error) {
+    return (
+      <div className="callout callout--error">
+        No se pudieron generar los mensajes: {error}
+      </div>
+    );
+  }
+  if (!data) return null;
+
+  return (
+    <div className="reservation-messages">
+      <div className="reservation-messages__header">
+        <span className="roster-panel__title">Mensajes para enviar</span>
+        <span className="detail-muted">
+          {data.messages.length} mensajes · los invitados sin cuenta no reciben mensaje
+        </span>
+      </div>
+      {data.guest_names.length > 0 ? (
+        <p className="form-hint">
+          Invitados incluidos en el texto pero sin mensaje propio: {data.guest_names.join(", ")}.
+        </p>
+      ) : null}
+      <div className="message-cards">
+        {data.messages.map((message) => (
+          <article
+            className="message-card"
+            key={message.recipient_type + ":" + (message.recipient_profile_id ?? message.recipient_name)}
+          >
+            <header className="message-card__header">
+              <div>
+                <h4 className="message-card__title">
+                  {message.recipient_type === "organizer" ? "Organizador" : "Jugador"}
+                </h4>
+                <span className="message-card__key">@{message.recipient_name}</span>
+              </div>
+              <span className="chip chip--accent">Copiar / WhatsApp</span>
+            </header>
+            <pre className="message-preview">{message.body}</pre>
+            <CopyButton text={message.body} />
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ReservationTable({
   rows,
   onSelect,

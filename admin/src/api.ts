@@ -15,12 +15,14 @@ import type {
   GameInput,
   GamesPayload,
   HealthPayload,
+  MessageTemplate,
   Overview,
   Platform,
   PlatformInput,
   PricingInput,
   PricingTier,
   Profile,
+  ReservationMessagesPayload,
   ReservationRow,
   ResetPasswordResult,
   SettingsInput,
@@ -95,6 +97,9 @@ export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
 export const fetchSettings = () => get<SiteSettings>("/api/settings");
+export const fetchMessageTemplates = () => get<MessageTemplate[]>("/api/messages");
+export const fetchReservationMessages = (id: string) =>
+  get<ReservationMessagesPayload>(`/api/reservations/${encodeURIComponent(id)}/messages`);
 export const fetchAvailability = (
   date: string,
   start: string,

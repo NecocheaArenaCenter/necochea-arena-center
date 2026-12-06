@@ -4,6 +4,7 @@ import { Closures } from "./screens/Closures";
 import { Content } from "./screens/Content";
 import { Dashboard } from "./screens/Dashboard";
 import { Games } from "./screens/Games";
+import { Mensajes } from "./screens/Mensajes";
 import { Reservations } from "./screens/Reservations";
 import { Users } from "./screens/Users";
 import { longDate, todayISO } from "./format";
@@ -18,6 +19,7 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
   { id: "games", label: "Juegos", icon: "games" },
   { id: "content", label: "Contenido web", icon: "content" },
   { id: "users", label: "Usuarios", icon: "users" },
+  { id: "messages", label: "Mensajes", icon: "content" },
   { id: "closures", label: "Cierres", icon: "closures" },
 ];
 
@@ -28,6 +30,7 @@ const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },
+  messages: { title: "Mensajes", subtitle: "Catálogo de plantillas y alias de transferencia" },
   closures: { title: "Cierres", subtitle: "Cierre diario y mensual · ingresos, gastos y neto" },
 };
 
@@ -203,6 +206,7 @@ export function App() {
           {screen === "games" ? <Games /> : null}
           {screen === "content" ? <Content /> : null}
           {screen === "users" ? <Users /> : null}
+          {screen === "messages" ? <Mensajes /> : null}
           {screen === "closures" ? <Closures /> : null}
         </div>
 

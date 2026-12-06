@@ -506,7 +506,7 @@ export function Content() {
           <div className="grid-2">
             <Panel
               title="Alias de transferencia"
-              subtitle="site_settings.transfer_alias · solo lectura"
+              subtitle="site_settings.transfer_alias · se edita en Mensajes"
             >
               <div className="settings-list">
                 <SettingRow
@@ -516,7 +516,7 @@ export function Content() {
                 />
               </div>
               <p className="panel__note">
-                MercadoPago no está implementado: el pago por transferencia se coordina manualmente.
+                MercadoPago no está implementado: el pago por transferencia se coordina manualmente. El alias se configura en la pantalla Mensajes.
               </p>
             </Panel>
 

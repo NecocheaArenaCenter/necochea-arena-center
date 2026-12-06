@@ -56,8 +56,10 @@ Ver [README.md](../README.md).
 
 ```text
 app/                         Rutas Next.js, formularios, acciones de autenticación y estilos
+app/recuperar/               Solicitud y consumo del enlace de recuperación de contraseña
 lib/db/                      Cliente libSQL y consultas del dominio
-lib/auth/                    Hashes, confirmación y sesiones locales
+lib/auth/                    Hashes, confirmación, sesiones locales y tokens de recuperación
+lib/mail/                    Envío transaccional por Resend
 lib/mock-db/                 Modelo tipado y fixtures de demostración del dominio NAC
 lib/booking/                 Utilidades puras del flujo de reservas (tamaño de equipo).
 db/migrations/               Esquema SQL de SQLite/libSQL
@@ -72,6 +74,9 @@ docs/project.md              Entrada técnica canónica para agentes
 - Las contraseñas se almacenan como hashes scrypt; los perfiles demo no tienen credenciales.
 - Un reset administrativo genera una contraseña temporal de un solo uso y marca `must_change_password`;
   el usuario debe elegir una nueva antes de volver a la cuenta.
+- La recuperación de contraseña es autoservicio: tokens de un solo uso guardados como SHA-256 con
+  60 min de vigencia, respuestas genéricas, revocación de sesiones y, en desarrollo, el enlace local
+  visible mientras no exista proveedor/dominio de correo.
 - Los importes de dominio se guardan como números enteros en pesos argentinos, sin formato
   localizado dentro de los datos.
 - Una reserva de equipo ocupa un box por integrante durante todo el intervalo reservado.

@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import AccountProfile from "@/app/cuenta/account-profile";
 import AccountReservations from "@/app/cuenta/account-reservations";
 import ForcedChangePasswordForm from "@/app/cuenta/cambiar-password/forced-change-password-form";
+import ResetPasswordForm from "@/app/recuperar/reset-password-form";
 import type { UserAreaData } from "@/lib/db/queries";
 import type { CurrentProfile } from "@/lib/auth/session";
 
@@ -18,6 +19,7 @@ type AccountPanelProps = {
   onClose: () => void;
   profile: CurrentProfile;
   userArea: UserAreaData;
+  resetMode?: boolean;
 };
 
 export default function AccountPanel({
@@ -25,6 +27,7 @@ export default function AccountPanel({
   onClose,
   profile,
   userArea,
+  resetMode = false,
 }: AccountPanelProps) {
   const forcedPasswordChange = initialView === "cambiar-password";
   const [tab, setTab] = useState<AccountTab>(
@@ -160,12 +163,25 @@ export default function AccountPanel({
           {forcedPasswordChange ? (
             <section className="account-content">
               <p className="eyebrow"><span className="status-dot" /> CUENTA NAC</p>
-              <h1>Cambiá tu <span>contraseña</span>.</h1>
-              <p className="account-intro">
-                Entraste con una contraseña temporal. Antes de continuar, elegí una contraseña
-                nueva que solo vos conozcas. La temporal dejará de funcionar.
-              </p>
-              <ForcedChangePasswordForm />
+              {resetMode ? (
+                <>
+                  <h1>Ingrese nueva <span>contraseña</span>.</h1>
+                  <p className="account-intro">
+                    Usá el enlace que te enviamos para elegir una contraseña nueva. Al guardar,
+                    cerramos las otras sesiones de tu cuenta.
+                  </p>
+                  <ResetPasswordForm />
+                </>
+              ) : (
+                <>
+                  <h1>Cambiá tu <span>contraseña</span>.</h1>
+                  <p className="account-intro">
+                    Entraste con una contraseña temporal. Antes de continuar, elegí una contraseña
+                    nueva que solo vos conozcas. La temporal dejará de funcionar.
+                  </p>
+                  <ForcedChangePasswordForm />
+                </>
+              )}
             </section>
           ) : (
             <>

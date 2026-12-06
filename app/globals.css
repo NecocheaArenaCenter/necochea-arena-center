@@ -2020,6 +2020,10 @@ a {
   font-weight: 700;
 }
 
+.auth-switch--forgot {
+  margin-top: 0.35rem;
+}
+
 .auth-footer {
   min-height: 73px;
   display: flex;
@@ -3204,6 +3208,10 @@ a {
 
 .auth-card--modal .auth-switch {
   margin-top: 21px;
+}
+
+.auth-card--modal .auth-switch--forgot {
+  margin-top: 0.35rem;
 }
 
 @keyframes auth-backdrop-in {

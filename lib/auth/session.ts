@@ -74,10 +74,14 @@ export async function consumeEmailVerificationToken(token: string) {
   }
 }
 
-export async function createSession(profileId: string) {
+export async function createSession(
+  profileId: string,
+  options?: { ttlSeconds?: number }
+) {
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
+  const ttlSeconds = options?.ttlSeconds ?? SESSION_TTL_SECONDS;
+  const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
   await getDatabase().execute({
     sql: "INSERT INTO auth_sessions (token_hash, profile_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
     args: [hashToken(token), profileId, expiresAt.toISOString(), now.toISOString()],

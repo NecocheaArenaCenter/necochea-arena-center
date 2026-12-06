@@ -160,6 +160,11 @@ export default function AuthForm({
       <p className="auth-switch">
         {isRegister ? "¿Ya tenés cuenta?" : "¿No tenés cuenta?"} {switchControl}
       </p>
+      {!isRegister && (
+        <p className="auth-switch auth-switch--forgot">
+          <Link href="/recuperar">Olvidé mi contraseña</Link>
+        </p>
+      )}
     </div>
   );
 

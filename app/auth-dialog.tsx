@@ -20,6 +20,7 @@ type AuthDialogProps = {
   profile: CurrentProfile | null;
   userArea: UserAreaData | null;
   initialAccountView?: AccountPanelView | null;
+  initialResetMode?: boolean;
 };
 
 const ACCOUNT_TABS: ReadonlyArray<{ label: string; tab: AccountTab }> = [
@@ -40,6 +41,7 @@ export default function AuthDialog({
   profile,
   userArea,
   initialAccountView = null,
+  initialResetMode = false,
 }: AuthDialogProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -398,11 +400,12 @@ export default function AuthDialog({
 
       {isClient && accountView && profile && userArea && (
         <AccountPanel
-          key={accountView}
+          key={`${accountView}-${initialResetMode ? "reset" : "normal"}`}
           initialView={accountView}
           onClose={closePanel}
           profile={profile}
           userArea={userArea}
+          resetMode={initialResetMode}
         />
       )}
     </>

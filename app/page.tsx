@@ -30,7 +30,7 @@ function contactHref(value: string): string | null {
 }
 
 type HomePageProps = {
-  searchParams: Promise<{ team?: string; cuenta?: string }>;
+  searchParams: Promise<{ team?: string; cuenta?: string; reset?: string }>;
 };
 
 export default function Home({ searchParams }: HomePageProps) {
@@ -49,7 +49,7 @@ export default function Home({ searchParams }: HomePageProps) {
 
 async function HomeContent({ searchParams }: HomePageProps) {
   await connection();
-  const { team, cuenta } = await searchParams;
+  const { team, cuenta, reset } = await searchParams;
   const initialTeamSize = clampTeamSize(team);
   const [catalog, contacts, settings, profile] = await Promise.all([
     getCatalogData(),
@@ -58,13 +58,14 @@ async function HomeContent({ searchParams }: HomePageProps) {
     getCurrentProfile(),
   ]);
   const userArea = profile ? await getUserAreaData(profile.id) : null;
+  const resetMode = Boolean(profile) && reset === "1";
   const requestedAccountView =
     cuenta === "perfil" || cuenta === "reservas" || cuenta === "cambiar-password"
       ? cuenta
       : null;
   let accountView: "perfil" | "reservas" | "cambiar-password" | null = null;
   if (profile && requestedAccountView) {
-    if (profile.mustChangePassword) {
+    if (resetMode || profile.mustChangePassword) {
       accountView = "cambiar-password";
     } else {
       accountView = requestedAccountView === "cambiar-password" ? "perfil" : requestedAccountView;
@@ -102,7 +103,13 @@ async function HomeContent({ searchParams }: HomePageProps) {
           <a href="#precios">Precios</a>
           <a href="#contacto">Contacto</a>
         </nav>
-        <AuthDialog key={accountView ?? "home"} profile={profile} userArea={userArea} initialAccountView={accountView} />
+        <AuthDialog
+          key={accountView ? `${accountView}-${resetMode ? "reset" : "normal"}` : "home"}
+          profile={profile}
+          userArea={userArea}
+          initialAccountView={accountView}
+          initialResetMode={resetMode}
+        />
       </header>
 
       <main>

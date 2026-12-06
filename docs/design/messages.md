@@ -15,10 +15,11 @@ y la generación de mensajes por reserva que consume el panel de administración
 ## Alcance v1
 
 - El catálogo es **de solo lectura + copiar**. No hay edición de plantillas en el panel.
-- **No hay envío de email** ni integración con WhatsApp. La columna `channel` solo indica el canal
+- **El catálogo no envía email** ni integra WhatsApp. La columna `channel` solo indica el canal
   previsto; `copy` significa copiar/pegar manual.
-- **No hay flujo de olvido de contraseña**: la plantilla `olvido` queda catalogada para cuando exista
-  dominio y proveedor de correo.
+- La plantilla `olvido` ya la consume el flujo de recuperación de contraseña (F21) cuando el proveedor
+  de correo está configurado. El catálogo del admin sigue siendo de solo lectura + copiar y el admin
+  no envía correo: el envío nace del flujo de cuenta.
 - El **alias de transferencia** (`site_settings.transfer_alias`) sí es editable desde la pantalla
   **Mensajes** del admin. Si está vacío, el mensaje del organizador renderiza `alias a configurar`.
 
@@ -50,6 +51,10 @@ y la generación de mensajes por reserva que consume el panel de administración
 |---|---|---|
 | `validacion` | Activá tu cuenta en Necochea Arena Center | `{nick}`, `{link}` |
 | `olvido` | Recuperá tu contraseña de Necochea Arena Center | `{nick}`, `{nick_link}`, `{sitio}` |
+
+El flujo F21 renderiza `{nick}` con el nick, `{nick_link}` con el enlace `/recuperar/<token>` y
+`{sitio}` con el origen del sitio (`NEXT_PUBLIC_SITE_URL`). El envío real usa Resend cuando existen
+`RESEND_API_KEY` y `MAIL_FROM`; sin ellas no se manda correo.
 
 ### Reservas (canal copia / WhatsApp)
 

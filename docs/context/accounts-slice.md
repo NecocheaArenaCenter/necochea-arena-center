@@ -35,6 +35,15 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 - `db/migrations/0009_password_reset.sql` — flag `must_change_password` en `auth_accounts`.
 - `lib/auth/change-password.ts` — cambio normal y cambio forzado tras un reset.
 - `app/cuenta/cambiar-password/page.tsx` - redirección al panel cuando el flag está activo.
+- `app/recuperar/page.tsx` y `request-form.tsx` — solicitud de enlace de recuperación.
+- `app/recuperar/[token]/route.ts` — consumo del enlace, sesión corta y cookie `nac_reset`.
+- `app/recuperar/reset-password-form.tsx` — elección de la contraseña nueva dentro del panel.
+- `app/recuperar/actions.ts` — Server Actions de solicitud y de cierre del reset.
+- `lib/auth/password-reset.ts` — tokens de un solo uso, validación y cambio de hash.
+- `lib/mail/provider.ts` — envío transaccional por Resend cuando hay credenciales.
+- `db/migrations/0012_password_reset_requests.sql` — tabla `password_reset_tokens`.
+- `app/cuenta/account-panel.tsx` — en modo `resetMode` monta el formulario de recuperación en lugar
+  del cambio forzado.
 
 ## How it works
 
@@ -46,6 +55,17 @@ es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; l
 
 Un reset desde el admin genera una contraseña temporal de 10 caracteres, guarda solo su hash scrypt
 y marca `auth_accounts.must_change_password = 1`. El login redirige a `/?cuenta=cambiar-password`, donde el panel sobre el Home pide nueva + repetir y limpia el flag al guardar; al terminar queda abierto el perfil. La contraseña anterior deja de ser válida y el reset revoca las sesiones abiertas.
+
+El olvido de contraseña es autoservicio. El enlace **Olvidé mi contraseña** del login lleva a
+`/recuperar`, donde un nick o correo dispara una solicitud con respuesta genérica: exista o no la
+cuenta, el mensaje es el mismo (anti enumeración). Cada solicitud guarda solo el SHA-256 de un token
+aleatorio de 32 bytes con TTL de 60 minutos; emitir uno nuevo invalida el anterior y se aceptan como
+máximo 3 solicitudes por cuenta cada 15 minutos. El enlace `/recuperar/<token>` valida el token,
+abre una sesión de una hora, deja el token en la cookie HttpOnly `nac_reset` y redirige a
+`/?cuenta=cambiar-password&reset=1`. Al guardar la nueva contraseña se escribe el hash scrypt, se
+limpia `must_change_password`, se marca el token como usado, se revocan todas las sesiones y se
+emite una sesión completa nueva; el panel vuelve al perfil. El reset administrativo con contraseña
+temporal sigue igual.
 
 El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cuenta/cambiar-password` y `/cuenta/reservas` redirigen a `/?cuenta=perfil`, `/?cuenta=cambiar-password` o `/?cuenta=reservas`; el Home lee ese query y abre el panel. Cerrar con el botón, Escape o clic afuera vuelve a `/`.
 
@@ -69,7 +89,8 @@ El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cue
 
 ## Known gaps & accepted debt
 
-- El proveedor de correo de producción todavía no está elegido; por eso el registro real está
-  bloqueado fuera de desarrollo.
+- El correo de producción todavía no tiene dominio ni proveedor definitivos; por eso el registro real
+  sigue bloqueado fuera de desarrollo. Sin `RESEND_API_KEY` y `MAIL_FROM` no se envía correo: en
+  desarrollo el enlace de recuperación se muestra en la página y no sale mail real.
 - El panel admin es local (`admin/`, 127.0.0.1) y no tiene autenticación propia; no exponerlo en red.
 - No usar contraseñas fijas en el código.

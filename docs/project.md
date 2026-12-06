@@ -101,7 +101,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - [docs/context/mock-data-slice.md](context/mock-data-slice.md) — estructura y alcance de los datos simulados.
 - [docs/design/database-schema.md](design/database-schema.md) — referencia del esquema, ERD y revisión de diseño de la base.
 - [docs/design/admin-program.md](design/admin-program.md) — diseño del programa de administración (F2), outbox, API y correo.
-- [docs/design/pc-control.md](design/pc-control.md) — entorno de control de las 12 PCs (F18).
+- [docs/design/pc-control.md](design/pc-control.md) — entorno de control de las 12 PCs con VHDX elegido (F18).
 - [docs/ops/pc-hosting.md](ops/pc-hosting.md) — runbook de self-hosting en la PC (Opción A).
 
 ## Common Lookups

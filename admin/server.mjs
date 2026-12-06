@@ -358,10 +358,10 @@ const PC_CONTROL_ACTIONS = [
   { id: "session_start", label: "Iniciar sesión" },
   { id: "session_end", label: "Finalizar sesión" },
   { id: "reboot", label: "Reiniciar" },
-  { id: "thaw", label: "Descongelar" },
-  { id: "freeze", label: "Congelar" },
-  { id: "update", label: "Actualizar" },
-  { id: "maintenance", label: "Mantenimiento" },
+  { id: "maintenance", label: "Modo mantenimiento" },
+  { id: "recreate_child", label: "Recrear hijo" },
+  { id: "reset_system", label: "Restablecer sistema" },
+  { id: "update_image", label: "Actualizar imagen" },
 ];
 
 function addDaysISO(date, days) {

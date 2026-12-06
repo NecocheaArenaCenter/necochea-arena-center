@@ -175,16 +175,16 @@ agentes**. La pantalla **PCs** muestra los 12 boxes agrupados A/B con:
 - estado de la agenda (libre, en uso, mantenimiento) y un chip de agente **No configurado/offline**;
 - la sesión actual si una reserva de hoy está dentro de su franja;
 - las próximas reservas de cada PC;
-- los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, thaw/freeze, actualizar,
-  mantenimiento) **deshabilitados** con la nota **"Requiere agente en la PC"**.
+- los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, modo mantenimiento, recrear hijo,
+  restablecer sistema, actualizar imagen) **deshabilitados** con la nota **"Requiere agente en la PC"**.
 
 `GET /api/pcs` es **de solo lectura**. No existe ningún endpoint de escritura hacia un agente, ni
-llamadas a `DFC.EXE`/`uwfmgr`, ni cambios de hardware. El diseño completo, la decisión de
-restauración y el checklist de compra están en
+llamadas a `DFC.EXE`/`uwfmgr`, ni cambios de hardware. El diseño completo, la decisión de restauración (VHDX con differencing elegido) y el checklist de compra están en
 [`docs/design/pc-control.md`](../docs/design/pc-control.md).
 
 Los 12 boxes actuales son de demostración hasta que lleguen las PCs reales; el piloto se hace
 primero en **1 PC** y después se despliega en las 12.
+
 ## Tests / verificación
 
 Los tests de escritura **nunca** deben correr contra `data/nac.db`. Usar una copia y apuntar la API

@@ -3,7 +3,7 @@ last_updated: 2026-12-06
 status: active
 description: Hub de navegación de la documentación técnica por áreas del proyecto NAC.
 tags: [context, index, navigation]
-version: 1.5
+version: 1.6
 ---
 
 # Context Index — Necochea Arena Center
@@ -21,7 +21,7 @@ flujo general y trabajo todavía pendiente; no pretende documentar cada archivo.
 | [design/messages.md](../design/messages.md) | Catálogo de mensajes, placeholders y mensajes por reserva (F15). |
 | [database-schema.md](../design/database-schema.md) | Referencia del esquema, ERD por dominio y revisión de diseño de la base. |
 | [design/admin-program.md](../design/admin-program.md) | Programa de administración (F2): opciones de arquitectura, outbox, API y correo. |
-| [design/pc-control.md](../design/pc-control.md) | Entorno de control de las 12 PCs: agente, sesiones, restauración y checklist (F18). |
+| [design/pc-control.md](../design/pc-control.md) | Entorno de control de las 12 PCs: VHDX elegido, agente, sesiones, restauración y checklist (F18). |
 | [ops/pc-hosting.md](../ops/pc-hosting.md) | Runbook de self-hosting en la PC: túnel, dominio, backups y cutover. |
 
 El punto de entrada técnico completo es [docs/project.md](../project.md). Las instrucciones para

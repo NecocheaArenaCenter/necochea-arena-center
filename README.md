@@ -65,10 +65,11 @@ no se compraron y no hay agentes instalados. La pantalla **PCs** del admin local
 boxes, la sesión actual y las próximas reservas, con los controles deshabilitados ("Requiere agente
 en la PC"). La API `GET /api/pcs` es de solo lectura.
 
-El diseño completo (arquitectura, protocolo del agente, restauración con UWF / Deep Freeze
-Enterprise / VHDX, checklist de compra y caché de juegos) está en
+El diseño completo (arquitectura, protocolo del agente, restauración por VHDX (elegida); alternativas UWF / Deep Freeze
+Enterprise, checklist de compra y caché de juegos) está en
 [docs/design/pc-control.md](docs/design/pc-control.md). No se ejecutan comandos de hardware en esta
 fase.
+
 ## Producción en Vercel
 
 Vercel no conserva archivos SQLite locales entre ejecuciones. Para producción, crear una base Turso

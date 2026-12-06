@@ -114,12 +114,25 @@ describe("F18 PCs overview API (read-only)", () => {
         "session_start",
         "session_end",
         "reboot",
-        "thaw",
-        "freeze",
-        "update",
         "maintenance",
+        "recreate_child",
+        "reset_system",
+        "update_image",
       ]);
-      expect(box.controls.actions.every((action) => action.label.length > 0)).toBe(true);
+      expect(box.controls.actions.map((action) => action.label)).toEqual([
+        "Bloquear",
+        "Desbloquear",
+        "Iniciar sesión",
+        "Finalizar sesión",
+        "Reiniciar",
+        "Modo mantenimiento",
+        "Recrear hijo",
+        "Restablecer sistema",
+        "Actualizar imagen",
+      ]);
+      const labels = box.controls.actions.map((action) => action.label).join(" ");
+      expect(labels).not.toContain("Congelar");
+      expect(labels).not.toContain("Descongelar");
     }
   });
 
@@ -188,10 +201,14 @@ describe("F18 panel skeleton wiring", () => {
     const doc = readFileSync(new URL("../docs/design/pc-control.md", import.meta.url), "utf8");
     expect(doc).toContain("status: active");
     expect(doc).toContain("# Control de las 12 PCs");
-    expect(doc).toContain("## 5. Proveedor de restauración");
+    expect(doc).toContain("## 5. Restauración: VHDX differencing elegido");
+    expect(doc).toContain("VHDX differencing (ELEGIDA)");
     expect(doc).toContain("UWF");
     expect(doc).toContain("Deep Freeze Enterprise");
-    expect(doc).toContain("VHDX");
+    expect(doc).toContain("Dos padres recomendados");
+    expect(doc).toContain("iSCSI");
+    expect(doc).toContain("30-60 s");
+    expect(doc).toContain("Home no soporta");
     expect(doc).toContain("## 11. Decisiones abiertas");
 
     const index = readFileSync(new URL("../docs/context/index.md", import.meta.url), "utf8");

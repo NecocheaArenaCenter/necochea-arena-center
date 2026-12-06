@@ -33,8 +33,11 @@ export async function consumeEmailVerificationToken(token: string) {
   try {
     const tokenHash = hashToken(token);
     const result = await transaction.execute({
-      sql: `SELECT profile_id, expires_at
-            FROM email_verification_tokens WHERE token_hash = ?`,
+      sql: `SELECT t.profile_id, t.expires_at,
+                   COALESCE(a.must_change_password, 0) AS must_change_password
+            FROM email_verification_tokens t
+            LEFT JOIN auth_accounts a ON a.profile_id = t.profile_id
+            WHERE t.token_hash = ?`,
       args: [tokenHash],
     });
     const row = result.rows[0];
@@ -59,7 +62,10 @@ export async function consumeEmailVerificationToken(token: string) {
       args: [now, row.profile_id],
     });
     await transaction.commit();
-    return row.profile_id;
+    return {
+      profileId: row.profile_id,
+      mustChangePassword: Number(row.must_change_password) === 1,
+    };
   } catch (error) {
     if (!transaction.closed) await transaction.rollback();
     throw error;

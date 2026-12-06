@@ -10,16 +10,20 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=confirmation", request.url));
   }
 
+  let mustChangePassword = false;
+
   try {
-    const profileId = await consumeEmailVerificationToken(token);
-    if (!profileId) {
+    const verification = await consumeEmailVerificationToken(token);
+    if (!verification) {
       return NextResponse.redirect(new URL("/login?error=confirmation", request.url));
     }
-    await createSession(profileId);
+    await createSession(verification.profileId);
+    mustChangePassword = verification.mustChangePassword;
   } catch (error) {
     console.error("SQLite email confirmation failed.", error);
     return NextResponse.redirect(new URL("/login?error=confirmation", request.url));
   }
 
-  return NextResponse.redirect(new URL("/cuenta", request.url));
+  const destination = mustChangePassword ? "/cuenta/cambiar-password" : "/";
+  return NextResponse.redirect(new URL(destination, request.url));
 }

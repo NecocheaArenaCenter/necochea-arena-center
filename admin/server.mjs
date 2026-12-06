@@ -20,7 +20,7 @@ const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
-const ADMIN_API_VERSION = "f13";
+const ADMIN_API_VERSION = "f14";
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -251,6 +251,18 @@ function reservationRows(date) {
       WHERE r.date = ?
       ORDER BY r.start_time, r.end_time, p.username`,
     date
+  ).map(decorateReservation);
+}
+
+function reservationRowsRange(from, to) {
+  return all(
+    `SELECT ${RESERVATION_COLUMNS}
+       FROM reservations r
+       JOIN profiles p ON p.id = r.organizer_profile_id
+      WHERE r.date >= ? AND r.date <= ?
+      ORDER BY r.date, r.start_time, r.end_time, p.username`,
+    from,
+    to
   ).map(decorateReservation);
 }
 
@@ -1688,7 +1700,10 @@ const ROUTES = {
     },
     migrations: all(`SELECT name, applied_at FROM schema_migrations ORDER BY name`),
   }),
-  "/api/reservations": (params) => reservationRows(params.date ?? todayISO()),
+  "/api/reservations": (params) =>
+    params.from && params.to
+      ? reservationRowsRange(params.from, params.to)
+      : reservationRows(params.date ?? todayISO()),
   "/api/boxes": (params) => boxRows(params.date ?? todayISO()),
   "/api/games": () => games(),
   "/api/contacts": () => allContacts(),
@@ -2798,13 +2813,44 @@ function handleGet(url, response) {
     return;
   }
   const date = url.searchParams.get("date");
-  if (url.pathname === "/api/reservations" || url.pathname === "/api/boxes") {
+  const from = url.searchParams.get("from");
+  const to = url.searchParams.get("to");
+  if (url.pathname === "/api/reservations") {
+    if (from !== null || to !== null) {
+      if (from === null || to === null) {
+        sendJson(response, 400, {
+          error: "Los parametros from y to deben venir juntos; se espera YYYY-MM-DD.",
+        });
+        return;
+      }
+      if (!isCalendarDate(from) || !isCalendarDate(to)) {
+        sendJson(response, 400, {
+          error: "Parametros from/to invalidos; se espera YYYY-MM-DD.",
+        });
+        return;
+      }
+      if (from > to) {
+        sendJson(response, 400, {
+          error: "El parametro from no puede ser posterior a to.",
+        });
+        return;
+      }
+    } else if (date !== null && !isDate(date)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+      return;
+    }
+  }
+  if (url.pathname === "/api/boxes") {
     if (date !== null && !isDate(date)) {
       sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
       return;
     }
   }
-  sendJson(response, 200, handler({ date: date ?? undefined }));
+  sendJson(
+    response,
+    200,
+    handler({ date: date ?? undefined, from: from ?? undefined, to: to ?? undefined })
+  );
 }
 
 async function handlePost(request, url, response) {
@@ -3040,6 +3086,8 @@ export {
   validateCreateBody,
   prepareReservation,
   availabilityFor,
+  reservationRows,
+  reservationRowsRange,
   closeAdminDb,
   HttpError,
 };

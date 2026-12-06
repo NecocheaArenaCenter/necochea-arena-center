@@ -187,7 +187,7 @@ export async function signInAction(
     return { error: "No se pudo iniciar sesión. Volvé a intentarlo." };
   }
 
-  redirect(mustChangePassword ? "/cuenta/cambiar-password" : "/cuenta");
+  redirect(mustChangePassword ? "/cuenta/cambiar-password" : "/");
 }
 
 export async function signOutAction() {

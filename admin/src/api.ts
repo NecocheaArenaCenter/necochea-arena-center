@@ -88,6 +88,8 @@ export const fetchHealth = () => get<HealthPayload>("/api/health");
 export const fetchOverview = (date: string) => get<Overview>(`/api/overview?date=${date}`);
 export const fetchReservations = (date: string) =>
   get<ReservationRow[]>(`/api/reservations?date=${date}`);
+export const fetchReservationsRange = (from: string, to: string) =>
+  get<ReservationRow[]>(`/api/reservations?from=${from}&to=${to}`);
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
 export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");

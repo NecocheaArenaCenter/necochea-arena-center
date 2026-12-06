@@ -69,9 +69,7 @@ export default function AccountProfile({
     <section className="account-content">
       <p className="eyebrow"><span className="status-dot" /> CUENTA NAC</p>
       <h1>Hola, <span>{profile.username}</span>.</h1>
-      <p className="account-intro">
-        Tu cuenta está lista. Desde acá vas a poder organizar tus partidas en NAC.
-      </p>
+      <p className="account-intro">Tu perfil y tus datos de contacto.</p>
 
       {notice && (
         <p className="auth-message auth-message--error" role="alert">{notice}</p>

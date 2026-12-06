@@ -108,6 +108,14 @@ export function App() {
   const [date, setDate] = useState<string>(todayISO());
   const health = useApi(fetchHealth, []);
   const meta = TITLES[screen];
+  const subtitle =
+    screen === "reservations"
+      ? date === todayISO()
+        ? "Hoy, mañana y próxima semana · escrituras locales"
+        : longDate(date) + " · vista de una fecha · escrituras locales"
+      : DATE_SCREENS.indexOf(screen) >= 0
+        ? longDate(date) + " · " + meta.subtitle
+        : meta.subtitle;
 
   return (
     <div className="app">
@@ -165,9 +173,7 @@ export function App() {
         <header className="topbar">
           <div className="topbar__heading">
             <h1 className="topbar__title">{meta.title}</h1>
-            <p className="topbar__subtitle">
-              {DATE_SCREENS.indexOf(screen) >= 0 ? longDate(date) + " · " + meta.subtitle : meta.subtitle}
-            </p>
+            <p className="topbar__subtitle">{subtitle}</p>
           </div>
           {DATE_SCREENS.indexOf(screen) >= 0 ? (
             <div className="date-control">
@@ -190,7 +196,9 @@ export function App() {
 
         <div className="content">
           {screen === "dashboard" ? <Dashboard date={date} /> : null}
-          {screen === "reservations" ? <Reservations date={date} /> : null}
+          {screen === "reservations" ? (
+            <Reservations date={date} onToday={() => setDate(todayISO())} />
+          ) : null}
           {screen === "boxes" ? <Boxes date={date} /> : null}
           {screen === "games" ? <Games /> : null}
           {screen === "content" ? <Content /> : null}

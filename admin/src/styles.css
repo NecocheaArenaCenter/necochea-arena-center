@@ -2426,3 +2426,43 @@ input {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* F14 grouped reservations */
+
+.reservation-groups {
+  display: grid;
+  gap: 22px;
+}
+
+.reservation-group__title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.reservation-collapse {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.reservation-collapse summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reservation-collapse summary:hover {
+  color: var(--accent);
+}
+
+.reservation-collapse .table-wrap {
+  margin-top: 10px;
+}
+
+.reservation-single__return {
+  margin-bottom: 12px;
+}

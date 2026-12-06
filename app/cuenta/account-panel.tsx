@@ -155,7 +155,6 @@ export default function AccountPanel({
             {tab === "perfil" && (
               <AccountProfile
                 profile={profile}
-                address={userArea.address}
                 pendingEmail={userArea.pendingEmail}
                 favorites={userArea.favorites}
                 favoriteGames={userArea.favoriteGames}

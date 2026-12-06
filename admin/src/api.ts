@@ -4,6 +4,7 @@ import type {
   ClosuresPayload,
   ContactInput,
   ContentPayload,
+  CreateUserInput,
   AddPlayerPayload,
   CreateReservationPayload,
   Expense,
@@ -158,3 +159,6 @@ export const updateExpense = (id: string, payload: Partial<ExpenseInput>) =>
   post<Expense>(`/api/expenses/${encodeURIComponent(id)}`, payload);
 export const deleteExpense = (id: string) =>
   post<{ id: string; deleted: boolean }>(`/api/expenses/${encodeURIComponent(id)}/delete`, {});
+
+export const createUser = (payload: CreateUserInput) =>
+  post<Profile>("/api/users", payload);

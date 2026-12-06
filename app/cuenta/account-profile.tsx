@@ -1,8 +1,9 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useState } from "react";
 import ProfileForm from "@/app/cuenta/profile-form";
+import ChangePasswordForm from "@/app/cuenta/change-password-form";
 import FavoritesCarousel from "@/app/cuenta/favorites-carousel";
 import type { UserFavorite } from "@/lib/db/queries";
 import type { Game, Platform } from "@/lib/mock-db/types";
@@ -16,7 +17,6 @@ type AccountProfileProps = {
     email: string;
     role: "user" | "admin";
   };
-  address: string;
   pendingEmail: string | null;
   favorites: UserFavorite[];
   favoriteGames: Game[];
@@ -29,7 +29,6 @@ type AccountProfileProps = {
 
 export default function AccountProfile({
   profile,
-  address,
   pendingEmail,
   favorites,
   favoriteGames,
@@ -40,6 +39,7 @@ export default function AccountProfile({
   onClose,
 }: AccountProfileProps) {
   const [editing, setEditing] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const reservationsAction = onOpenReservations ? (
     <button
@@ -92,7 +92,6 @@ export default function AccountProfile({
           <div><dt>Nick</dt><dd>{profile.username}</dd></div>
           <div><dt>Correo</dt><dd>{profile.email}</dd></div>
           <div><dt>Teléfono</dt><dd>{profile.phone}</dd></div>
-          <div><dt>Dirección</dt><dd>{address || "Sin dirección"}</dd></div>
           <div><dt>Nombre completo</dt><dd>{profile.fullName}</dd></div>
         </dl>
 
@@ -111,19 +110,35 @@ export default function AccountProfile({
               fullName={profile.fullName}
               phone={profile.phone}
               email={profile.email}
-              address={address}
               pendingEmail={pendingEmail}
               onCancel={() => setEditing(false)}
             />
           ) : (
             <>
-              <p>Actualizá tu nombre, teléfono, dirección, nick o correo.</p>
+              <p>Actualizá tu nombre, teléfono, nick o correo.</p>
               <button
                 className="button button--ghost"
                 type="button"
                 onClick={() => setEditing(true)}
               >
                 Editar perfil
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="account-edit">
+          {changingPassword ? (
+            <ChangePasswordForm onCancel={() => setChangingPassword(false)} />
+          ) : (
+            <>
+              <p>¿Querés cambiar tu contraseña? Tu sesión actual seguirá activa.</p>
+              <button
+                className="button button--ghost"
+                type="button"
+                onClick={() => setChangingPassword(true)}
+              >
+                Cambiar contraseña
               </button>
             </>
           )}

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useActionState } from "react";
 import { updateProfileAction, type ProfileFormState } from "@/app/cuenta/actions";
@@ -8,7 +8,6 @@ type ProfileFormProps = {
   fullName: string;
   phone: string;
   email: string;
-  address: string;
   pendingEmail: string | null;
   onCancel: () => void;
 };
@@ -20,7 +19,6 @@ export default function ProfileForm({
   fullName,
   phone,
   email,
-  address,
   pendingEmail,
   onCancel,
 }: ProfileFormProps) {
@@ -81,21 +79,6 @@ export default function ProfileForm({
           />
           {fieldErrors.phone && (
             <span className="profile-field__error" role="alert">{fieldErrors.phone}</span>
-          )}
-        </label>
-
-        <label className="profile-field">
-          Dirección
-          <input
-            name="address"
-            type="text"
-            defaultValue={address}
-            autoComplete="street-address"
-            maxLength={200}
-            aria-invalid={fieldErrors.address ? true : undefined}
-          />
-          {fieldErrors.address && (
-            <span className="profile-field__error" role="alert">{fieldErrors.address}</span>
           )}
         </label>
 

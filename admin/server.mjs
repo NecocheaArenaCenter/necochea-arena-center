@@ -3,7 +3,7 @@
 // same SQLite file. Writes use BEGIN IMMEDIATE and commit before responding so
 // the public calendar sees them immediately. Binds to 127.0.0.1 only; never
 // expose this server on a network.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -527,6 +527,112 @@ const OPTIONAL_CONTACT_KEYS = [
 const LEARNING_CURVES = ["Baja", "Media", "Alta", "Muy alta", "Variable"];
 const CONTACT_KEY_RE = /^[a-z0-9][a-z0-9_-]{0,40}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,60}$/;
+
+// F12 accounts: admin-created users. The password hash mirrors the app format in
+// lib/auth/session.ts (scrypt N=16384 r=8 p=1, 64-byte key, base64url) so the
+// public login keeps working for accounts created from this local admin.
+const SCRYPT_PARAMETERS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const USERNAME_PATTERN = /^[a-z0-9_]{3,24}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function createPasswordHashSync(password) {
+  const salt = randomBytes(16);
+  const derivedKey = scryptSync(password, salt, 64, SCRYPT_PARAMETERS);
+  return "scrypt$16384$8$1$" + salt.toString("base64url") + "$" + derivedKey.toString("base64url");
+}
+
+function validateCreateUserBody(body) {
+  plainBody(body);
+  const fields = {};
+  const username =
+    typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+  if (!USERNAME_PATTERN.test(username)) {
+    fields.username =
+      "El nick debe tener entre 3 y 24 caracteres: letras, números o guion bajo.";
+  }
+  const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+  if (fullName.length < 2 || fullName.length > 100) {
+    fields.full_name = "Ingresá nombre y apellido (2 a 100 caracteres).";
+  }
+  const phone = typeof body.phone === "string" ? body.phone.trim() : "";
+  if (phone.length < 7 || phone.length > 30) {
+    fields.phone = "Ingresá un teléfono válido (7 a 30 caracteres).";
+  }
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    fields.email = "Ingresá un correo electrónico válido.";
+  }
+  const password = typeof body.password === "string" ? body.password : "";
+  if (password.length < 8 || password.length > 128) {
+    fields.password = "La contraseña debe tener entre 8 y 128 caracteres.";
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { username, fullName, phone, email, password };
+}
+
+function createUserRecord(body) {
+  const input = validateCreateUserBody(body);
+
+  if (one("SELECT id FROM profiles WHERE lower(username) = ? LIMIT 1", input.username)) {
+    fail(409, "Ese nick ya está en uso.", {
+      username: "Ese nick ya está en uso. Elegí otro.",
+    });
+  }
+  if (one("SELECT profile_id FROM auth_accounts WHERE lower(email) = ? LIMIT 1", input.email)) {
+    fail(409, "Ese correo ya tiene una cuenta.", {
+      email: "Ese correo ya tiene una cuenta. Probá con otro.",
+    });
+  }
+
+  const id = randomUUID();
+  const timestamp = nowIso();
+  const passwordHash = createPasswordHashSync(input.password);
+
+  try {
+    withWriteTransaction(() => {
+      run(
+        "INSERT INTO profiles (id, username, full_name, phone, role, is_demo, created_at) VALUES (?, ?, ?, ?, 'user', 0, ?)",
+        id,
+        input.username,
+        input.fullName,
+        input.phone,
+        timestamp
+      );
+      // No email is sent: the address is marked verified immediately so the
+      // account is login-ready. Demo fixtures are never mixed in (is_demo=0).
+      run(
+        "INSERT INTO auth_accounts (profile_id, email, password_hash, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?)",
+        id,
+        input.email,
+        passwordHash,
+        timestamp,
+        timestamp
+      );
+    });
+  } catch (error) {
+    if (sqliteKind(error) === "unique") {
+      const message = errorMessage(error);
+      if (message.includes("profiles_username_global") || message.includes("profiles.username")) {
+        fail(409, "Ese nick ya está en uso.", {
+          username: "Ese nick ya está en uso. Elegí otro.",
+        });
+      }
+      if (message.includes("auth_accounts.email")) {
+        fail(409, "Ese correo ya tiene una cuenta.", {
+          email: "Ese correo ya tiene una cuenta. Probá con otro.",
+        });
+      }
+      fail(409, "Ya existe una cuenta con esos datos.");
+    }
+    mapWriteError(error);
+  }
+
+  return one(
+    "SELECT id, username, full_name, phone, role, is_demo, created_at FROM profiles WHERE id = ?",
+    id
+  );
+}
+
 
 function nowIso() {
   return new Date().toISOString();
@@ -2623,6 +2729,11 @@ async function handlePost(request, url, response) {
   const body = await readJsonBody(request);
   const pathname = url.pathname;
 
+  if (pathname === "/api/users") {
+    sendJson(response, 201, createUserRecord(body));
+    return;
+  }
+
   if (pathname === "/api/reservations") {
     sendJson(response, 201, createReservationRecord(body));
     return;
@@ -2833,6 +2944,8 @@ export {
   updateExpenseRecord,
   deleteExpenseRecord,
   updateSettingsRecord,
+  createUserRecord,
+  validateCreateUserBody,
   validateSettingsBody,
   validateCreateBody,
   prepareReservation,

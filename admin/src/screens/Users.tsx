@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { fetchProfiles } from "../api";
+import { CreateUserModal } from "../components/CreateUserModal";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
@@ -6,7 +8,9 @@ import { shortDate } from "../format";
 import { useApi } from "../useApi";
 
 export function Users() {
-  const { data, loading, error } = useApi(fetchProfiles, []);
+  const [reloadKey, setReloadKey] = useState(0);
+  const { data, loading, error } = useApi(fetchProfiles, [reloadKey]);
+  const [creating, setCreating] = useState(false);
   const profiles = data ?? [];
   const admins = profiles.filter((profile) => profile.role === "admin").length;
   const demo = profiles.filter((profile) => profile.is_demo === 1).length;
@@ -16,6 +20,15 @@ export function Users() {
       title="Usuarios"
       subtitle={
         profiles.length + " perfiles · " + admins + " admin · " + demo + " demo"
+      }
+      actions={
+        <button
+          type="button"
+          className="button button--primary button--sm"
+          onClick={() => setCreating(true)}
+        >
+          <span className="button__plus">+</span> Crear usuario
+        </button>
       }
     >
       <FetchState loading={loading} error={error} />
@@ -63,8 +76,19 @@ export function Users() {
       ) : null}
       <p className="panel__note">
         Esta vista local muestra PII (nombre y teléfono) porque corre en 127.0.0.1 y no se
-        publica. No hay login ni permisos en este shell de F2.
+        publica. &quot;Crear usuario&quot; da de alta una cuenta real (rol user) sin enviar correo:
+        el correo queda verificado y la cuenta puede iniciar sesión de inmediato.
       </p>
+
+      {creating ? (
+        <CreateUserModal
+          onClose={() => setCreating(false)}
+          onSaved={() => {
+            setCreating(false);
+            setReloadKey((value) => value + 1);
+          }}
+        />
+      ) : null}
     </Panel>
   );
 }

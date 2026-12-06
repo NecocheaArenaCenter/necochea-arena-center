@@ -1,11 +1,16 @@
 import "server-only";
-import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { getDatabase } from "@/lib/db/client";
+import { createPasswordHash, verifyPassword } from "@/lib/auth/password";
+
+// The password primitives live in a server-only-free module so they can be unit
+// tested and mirrored by the admin server. Re-exported here to keep the app's
+// existing import sites (`@/lib/auth/session`) stable.
+export { createPasswordHash, verifyPassword };
 
 const SESSION_COOKIE = "nac_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
-const SCRYPT_PARAMETERS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 export type CurrentProfile = {
   id: string;
@@ -18,39 +23,6 @@ export type CurrentProfile = {
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
-}
-
-function hashPassword(password: string, salt: Buffer) {
-  return new Promise<Buffer>((resolve, reject) => {
-    scrypt(password, salt, 64, SCRYPT_PARAMETERS, (error, derivedKey) => {
-      if (error) reject(error);
-      else resolve(derivedKey);
-    });
-  });
-}
-
-export async function createPasswordHash(password: string) {
-  const salt = randomBytes(16);
-  const derivedKey = await hashPassword(password, salt);
-  return `scrypt$16384$8$1$${salt.toString("base64url")}$${derivedKey.toString("base64url")}`;
-}
-
-export async function verifyPassword(password: string, encodedHash: string) {
-  const [algorithm, cost, blockSize, parallelization, saltText, hashText] = encodedHash.split("$");
-  if (
-    algorithm !== "scrypt" ||
-    cost !== "16384" ||
-    blockSize !== "8" ||
-    parallelization !== "1" ||
-    !saltText ||
-    !hashText
-  ) {
-    return false;
-  }
-
-  const expectedHash = Buffer.from(hashText, "base64url");
-  const actualHash = await hashPassword(password, Buffer.from(saltText, "base64url"));
-  return expectedHash.length === actualHash.length && timingSafeEqual(expectedHash, actualHash);
 }
 
 export async function consumeEmailVerificationToken(token: string) {

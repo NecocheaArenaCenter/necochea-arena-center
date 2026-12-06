@@ -368,3 +368,11 @@ export interface SettingsInput {
   slot_duration_minutes: number;
   allow_admin_extra_hours: number;
 }
+
+export interface CreateUserInput {
+  username: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  password: string;
+}

@@ -199,7 +199,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
             <a
               className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`}
               key={price.playerCount}
-              href={`?team=${price.playerCount}#reservas`}
+              href={`?team=${price.playerCount}#calendario`}
               data-player-count={price.playerCount}
               aria-label={`${price.label}: ${formatPrice(price.hourlyPriceArs)} por hora. Ver disponibilidad y reservar`}
             >

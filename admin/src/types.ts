@@ -100,6 +100,15 @@ export interface BoxInfo {
   maintenance: MaintenanceWindow[];
 }
 
+export interface BoxDayDetail {
+  date: string;
+  box: { id: string; side: "A" | "B"; number: number };
+  state: BoxState;
+  free: boolean;
+  reservations: ReservationRow[];
+  maintenance: MaintenanceWindow[];
+}
+
 export interface OverviewKpis {
   reservations: number;
   cancelled: number;

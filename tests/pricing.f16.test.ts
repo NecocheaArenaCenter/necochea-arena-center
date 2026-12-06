@@ -29,8 +29,8 @@ describe("F16 pricing card preselects team size", () => {
   const loader = readSource("app/booking-calendar-loader.tsx");
   const calendar = readSource("app/booking-calendar.tsx");
 
-  it("links each pricing card to the booking section with the team query", () => {
-    expect(page).toContain("?team=${price.playerCount}#reservas");
+  it("links each pricing card to the calendar anchor with the team query", () => {
+    expect(page).toContain("?team=${price.playerCount}#calendario");
     expect(page).toContain("data-player-count={price.playerCount}");
   });
 

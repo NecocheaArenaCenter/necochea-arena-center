@@ -1,5 +1,6 @@
 import type {
   AvailabilityPayload,
+  BoxDayDetail,
   BoxInfo,
   ClosuresPayload,
   ContactInput,
@@ -24,6 +25,7 @@ import type {
   Profile,
   ReservationMessagesPayload,
   ReservationRow,
+  ReservationStatus,
   ResetPasswordResult,
   SettingsInput,
   SiteContactRow,
@@ -93,6 +95,8 @@ export const fetchReservations = (date: string) =>
 export const fetchReservationsRange = (from: string, to: string) =>
   get<ReservationRow[]>(`/api/reservations?from=${from}&to=${to}`);
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
+export const fetchBoxDay = (id: string, date: string) =>
+  get<BoxDayDetail>(`/api/boxes/${encodeURIComponent(id)}/day?date=${date}`);
 export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
@@ -128,6 +132,9 @@ export const approveReservationPayment = (id: string, proofReference?: string | 
 
 export const completeReservation = (id: string) =>
   post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/complete`, {});
+
+export const updateReservationStatus = (id: string, status: ReservationStatus) =>
+  post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/status`, { status });
 
 export const cancelReservation = (id: string, reason?: string | null) =>
   post<ReservationRow>(

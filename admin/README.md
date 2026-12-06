@@ -63,6 +63,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/overview?date=YYYY-MM-DD` | KPIs del día, reservas, estado de PCs y próximas 5 |
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
+| `/api/boxes/:id/day?date=YYYY-MM-DD` | Detalle de una PC en la fecha: estado y reservas con organizador, jugadores, estado y pago |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
 | `/api/pricing` | Tarifas por cantidad de jugadores (`pricing_tiers`, solo lectura) |
 | `/api/profiles` | Perfiles con rol, correo, favoritos, flag demo y `must_change_password` (incluye PII: es local) |
@@ -78,6 +79,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `POST /api/reservations` | Crea una reserva local (transacción única, slots al final) |
 | `POST /api/reservations/:id/approve-payment` | Aprueba el pago y pasa a `reserved` |
 | `POST /api/reservations/:id/complete` | Finaliza una reserva `reserved`/`occupied` |
+| `POST /api/reservations/:id/status` | Cambia el estado validando las transiciones permitidas y deja un `reservation_events` de auditoría |
 | `POST /api/users` | Crea un usuario real listo para login (rol `user`, sin correo) |
 | `POST /api/users/:id/reset-password` | Genera una contraseña temporal de 10 caracteres, la devuelve una sola vez y marca `must_change_password` |
 
@@ -148,6 +150,20 @@ POST /api/reservations/<id>/complete
 ```
 
 Solo desde `reserved` o `occupied`; setea `status='completed'` y `updated_at`. Otro estado -> `422`.
+
+### Cambiar estado (dashboard)
+
+```http
+POST /api/reservations/<id>/status
+Content-Type: application/json
+
+{ "status": "occupied" }
+```
+
+Transiciones permitidas: `pending_payment -> reserved | cancelled` (aprobar pago setea
+`payment_status='approved'`, `confirmed_*`), `reserved -> occupied | completed | cancelled`,
+`occupied -> completed | cancelled`. Cada cambio escribe `updated_at` y un evento en
+`reservation_events`; una transición inválida devuelve `422`.
 
 ## Tests / verificación
 

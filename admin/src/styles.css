@@ -2544,3 +2544,144 @@ input {
   gap: 10px;
   flex-wrap: wrap;
 }
+/* F17: clickable occupancy + PC day detail + inline status */
+
+button.occ {
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.occ--clickable {
+  cursor: pointer;
+}
+
+.occ--clickable:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+
+button.occ:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.upcoming__status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.status-select {
+  max-width: 190px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.status-select:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.status-select:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.upcoming__error {
+  max-width: 190px;
+  color: var(--red);
+  font-size: 11px;
+  text-align: right;
+}
+
+.box-day__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.box-day__side {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.box-day__state {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.box-day__state--free {
+  border-color: rgba(126, 231, 135, 0.3);
+  background: rgba(126, 231, 135, 0.08);
+  color: var(--green);
+}
+
+.box-day__state--occupied {
+  border-color: rgba(197, 244, 103, 0.45);
+  background: rgba(197, 244, 103, 0.13);
+  color: var(--accent);
+}
+
+.box-day__state--maintenance {
+  border-color: rgba(246, 199, 106, 0.3);
+  background: rgba(246, 199, 106, 0.08);
+  color: var(--amber);
+}
+
+.box-day-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.box-day-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.box-day-item--cancelled {
+  opacity: 0.6;
+}
+
+.box-day-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.box-day-item__time {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.box-day-item__organizer {
+  font-weight: 550;
+}
+
+.box-day-item__meta {
+  color: var(--dim);
+  font-size: 11.5px;
+}

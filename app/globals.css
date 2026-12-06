@@ -3246,6 +3246,10 @@ a {
   }
 }
 
+#calendario {
+  scroll-margin-top: 86px;
+}
+
 .booking-calendar {
   min-width: 0;
   padding: 22px;
@@ -3901,6 +3905,10 @@ a {
 }
 
 @media (max-width: 680px) {
+  #calendario {
+    scroll-margin-top: 112px;
+  }
+
   .booking-calendar {
     padding: 15px 12px;
   }

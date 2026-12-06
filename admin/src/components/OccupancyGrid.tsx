@@ -6,20 +6,47 @@ const STATE_LABELS: Record<string, string> = {
   maintenance: "Mantenimiento",
 };
 
-export function OccupancyGrid({ boxes, compact = false }: { boxes: BoxInfo[]; compact?: boolean }) {
+export function OccupancyGrid({
+  boxes,
+  compact = false,
+  onSelect,
+}: {
+  boxes: BoxInfo[];
+  compact?: boolean;
+  onSelect?: (box: BoxInfo) => void;
+}) {
   if (boxes.length === 0) return null;
   return (
     <div className={`occ-grid ${compact ? "occ-grid--compact" : ""}`.trim()}>
-      {boxes.map((box) => (
-        <div
-          key={box.id}
-          className={`occ occ--${box.state}`}
-          title={`${box.id}: ${STATE_LABELS[box.state] ?? box.state}`}
-        >
-          <span className="occ__id">{box.id}</span>
-          <span className="occ__state">{STATE_LABELS[box.state] ?? box.state}</span>
-        </div>
-      ))}
+      {boxes.map((box) => {
+        const stateLabel = STATE_LABELS[box.state] ?? box.state;
+        const className = `occ occ--${box.state}${onSelect ? " occ--clickable" : ""}`;
+        const content = (
+          <>
+            <span className="occ__id">{box.id}</span>
+            <span className="occ__state">{stateLabel}</span>
+          </>
+        );
+        if (!onSelect) {
+          return (
+            <div key={box.id} className={className} title={`${box.id}: ${stateLabel}`}>
+              {content}
+            </div>
+          );
+        }
+        return (
+          <button
+            type="button"
+            key={box.id}
+            className={className}
+            title={`${box.id}: ${stateLabel}`}
+            aria-label={`PC ${box.id}: ${stateLabel}. Ver reservas del día`}
+            onClick={() => onSelect(box)}
+          >
+            {content}
+          </button>
+        );
+      })}
     </div>
   );
 }

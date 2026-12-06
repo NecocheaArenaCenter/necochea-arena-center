@@ -21,7 +21,7 @@ const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
-const ADMIN_API_VERSION = "f15";
+const ADMIN_API_VERSION = "f17";
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -331,6 +331,22 @@ function boxRows(date) {
       maintenance: info.maintenance,
     };
   });
+}
+
+function boxDayDetail(boxId, date) {
+  const info = boxRows(date).find((box) => box.id === boxId);
+  if (!info) fail(404, `No existe la PC ${boxId}.`);
+  // Full decorated rows so the admin modal can show organizer, roster (guests
+  // included), status and payment for every reservation touching this PC.
+  const reservations = reservationRows(date).filter((row) => row.boxes.includes(boxId));
+  return {
+    date,
+    box: { id: info.id, side: info.side, number: info.number },
+    state: info.state,
+    free: info.state === "free",
+    reservations,
+    maintenance: info.maintenance,
+  };
 }
 
 function overview(date) {
@@ -2416,7 +2432,9 @@ function approveReservationPayment(id, body) {
 
   const current = reservationById(id);
   if (!current) fail(404, `No existe la reserva ${id}.`);
-  if (current.payment_status === "approved") return current;
+  // Idempotent only when the payment AND the lifecycle state are already final.
+  // A pending_payment row with an approved payment still needs to move to reserved.
+  if (current.payment_status === "approved" && current.status !== "pending_payment") return current;
 
   const nowIso = new Date().toISOString();
   try {
@@ -2435,6 +2453,17 @@ function approveReservationPayment(id, body) {
         proofReference,
         nowIso,
         id
+      );
+      run(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.payment_approved', 'admin-local', 'admin', ?, ?, NULL)`,
+        randomUUID(),
+        id,
+        proofReference
+          ? `Pago aprobado. Comprobante: ${proofReference}. Reserva confirmada.`
+          : "Pago aprobado; reserva confirmada.",
+        nowIso
       );
     });
   } catch (error) {
@@ -2461,6 +2490,15 @@ function completeReservation(id) {
   try {
     withWriteTransaction(() => {
       run(`UPDATE reservations SET status = 'completed', updated_at = ? WHERE id = ?`, nowIso, id);
+      run(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.completed', 'admin-local', 'admin', ?, ?, NULL)`,
+        randomUUID(),
+        id,
+        "Reserva finalizada.",
+        nowIso
+      );
     });
   } catch (error) {
     mapWriteError(error);
@@ -2469,6 +2507,87 @@ function completeReservation(id) {
   const updated = reservationById(id);
   if (!updated) throw new Error(`La reserva ${id} desapareció después de finalizarla.`);
   return updated;
+}
+
+function occupyReservation(id) {
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  if (current.status !== "reserved") {
+    fail(422, `Solo una reserva reservada puede pasar a en curso (estado actual: ${current.status}).`, {
+      status: "Estado no permitido para iniciar.",
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    withWriteTransaction(() => {
+      run(`UPDATE reservations SET status = 'occupied', updated_at = ? WHERE id = ?`, nowIso, id);
+      run(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.occupied', 'admin-local', 'admin', ?, ?, NULL)`,
+        randomUUID(),
+        id,
+        "Reserva en curso.",
+        nowIso
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  const updated = reservationById(id);
+  if (!updated) throw new Error(`La reserva ${id} desapareció después de iniciarla.`);
+  return updated;
+}
+
+const RESERVATION_STATUS_VALUES = new Set([
+  "pending_payment",
+  "reserved",
+  "occupied",
+  "completed",
+  "cancelled",
+]);
+
+const RESERVATION_STATUS_TRANSITIONS = {
+  pending_payment: new Set(["reserved", "cancelled"]),
+  reserved: new Set(["occupied", "completed", "cancelled"]),
+  occupied: new Set(["completed", "cancelled"]),
+  completed: new Set(),
+  cancelled: new Set(),
+};
+
+// Single entry point for the dashboard's inline status control. It validates the
+// transition, then reuses the existing audited write paths (approve/complete/
+// cancel) or the new occupy helper. Every path writes updated_at and an event.
+function changeReservationStatus(id, body) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    fail(400, "El cuerpo debe ser un objeto JSON.");
+  }
+  const target = body.status;
+  if (typeof target !== "string" || !RESERVATION_STATUS_VALUES.has(target)) {
+    fail(400, "Estado inválido.", {
+      status: "Se espera pending_payment, reserved, occupied, completed o cancelled.",
+    });
+  }
+
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  if (current.status === target) return current;
+
+  const allowed = RESERVATION_STATUS_TRANSITIONS[current.status];
+  if (!allowed || !allowed.has(target)) {
+    fail(422, `No se puede cambiar una reserva de "${current.status}" a "${target}".`, {
+      status: "Transición de estado no permitida.",
+    });
+  }
+
+  if (target === "reserved") {
+    return approveReservationPayment(id, { proof_reference: body.proof_reference });
+  }
+  if (target === "occupied") return occupyReservation(id);
+  if (target === "completed") return completeReservation(id);
+  return cancelReservation(id, { reason: body.reason });
 }
 
 function cancelReservation(id, body = {}) {
@@ -2810,6 +2929,17 @@ function handleGet(url, response) {
     return;
   }
 
+  const boxDayMatch = /^\/api\/boxes\/([^/]+)\/day$/.exec(url.pathname);
+  if (boxDayMatch) {
+    const day = url.searchParams.get("date") ?? todayISO();
+    if (!isDate(day)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+      return;
+    }
+    sendJson(response, 200, boxDayDetail(routeId(boxDayMatch[1]), day));
+    return;
+  }
+
   if (url.pathname === "/api/availability") {
     const date = url.searchParams.get("date");
     const start = url.searchParams.get("start");
@@ -2923,6 +3053,12 @@ async function handlePost(request, url, response) {
     }
     if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
     sendJson(response, 201, addReservationPlayer(id, body));
+    return;
+  }
+
+  const statusMatch = /^\/api\/reservations\/([^/]+)\/status$/.exec(pathname);
+  if (statusMatch) {
+    sendJson(response, 200, changeReservationStatus(routeId(statusMatch[1]), body));
     return;
   }
 
@@ -3095,6 +3231,8 @@ if (!process.env.VITEST) {
 export {
   createReservationRecord,
   cancelReservation,
+  changeReservationStatus,
+  boxDayDetail,
   addReservationPlayer,
   createPlatformRecord,
   updatePlatformRecord,

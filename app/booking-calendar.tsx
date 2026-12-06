@@ -673,7 +673,7 @@ export default function BookingCalendar({
     : ["available", "reserved", "pending_payment", "occupied", "maintenance"];
 
   return (
-    <div className="booking-calendar">
+    <div className="booking-calendar" id="calendario">
       <div className="booking-calendar__header">
         <div className="booking-calendar__heading">
           <span className="booking-calendar__eyebrow">

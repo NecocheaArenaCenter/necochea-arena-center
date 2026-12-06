@@ -72,6 +72,10 @@ Buenos días {invitado}, fuiste invitado a jugar en Necochea Arena Center el dí
 `dd/mm/yyyy` y `{hora}` es `HH:mm`; la reserva ya guarda fecha y hora locales de
 `America/Argentina/Buenos_Aires`.
 
+> El cuerpo del organizador agrega `{fecha}` y `{hora}` respecto de la plantilla histórica de
+> `reservations-backend.md` (que solo listaba jugadores, monto y alias). F15 los incluye para que el
+> mensaje indique día y horario.
+
 ## Generación por reserva
 
 Entrada: la reserva decorada (`reservationById`) con su `roster` ordenado por `position`, el

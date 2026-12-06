@@ -7,6 +7,7 @@ import GameCatalog from "@/app/game-catalog";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { getCatalogData, getSiteContacts, getSiteSettings, getUserAreaData } from "@/lib/db/queries";
 import { formatSiteHours } from "@/lib/site-hours";
+import { clampTeamSize } from "@/lib/booking/team-size";
 
 function formatPrice(amount: number) {
   return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
@@ -28,7 +29,11 @@ function contactHref(value: string): string | null {
   return null;
 }
 
-export default function Home() {
+type HomePageProps = {
+  searchParams: Promise<{ team?: string }>;
+};
+
+export default function Home({ searchParams }: HomePageProps) {
   return (
     <Suspense
       fallback={
@@ -37,13 +42,15 @@ export default function Home() {
         </main>
       }
     >
-      <HomeContent />
+      <HomeContent searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function HomeContent() {
+async function HomeContent({ searchParams }: HomePageProps) {
   await connection();
+  const { team } = await searchParams;
+  const initialTeamSize = clampTeamSize(team);
   const [catalog, contacts, settings, profile] = await Promise.all([
     getCatalogData(),
     getSiteContacts(),
@@ -173,7 +180,7 @@ async function HomeContent() {
               </div>
             }
           >
-            <BookingCalendarLoader />
+            <BookingCalendarLoader initialTeamSize={initialTeamSize} />
           </Suspense>
         </section>
 
@@ -192,7 +199,7 @@ async function HomeContent() {
             <a
               className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`}
               key={price.playerCount}
-              href="#reservas"
+              href={`?team=${price.playerCount}#reservas`}
               data-player-count={price.playerCount}
               aria-label={`${price.label}: ${formatPrice(price.hourlyPriceArs)} por hora. Ver disponibilidad y reservar`}
             >

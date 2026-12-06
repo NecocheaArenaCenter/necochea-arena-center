@@ -16,7 +16,11 @@ function getTodayInArgentina() {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export default async function BookingCalendarLoader() {
+export default async function BookingCalendarLoader({
+  initialTeamSize,
+}: {
+  initialTeamSize?: number;
+}) {
   await connection();
   const today = getTodayInArgentina();
   const profile = await getCurrentProfile();
@@ -31,6 +35,7 @@ export default async function BookingCalendarLoader() {
       today={today}
       canViewPastDays={canViewPastDays}
       viewer={viewer}
+      initialTeamSize={initialTeamSize}
       {...calendar}
     />
   );

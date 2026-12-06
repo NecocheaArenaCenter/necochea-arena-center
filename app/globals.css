@@ -1192,7 +1192,7 @@ a {
 
 .price-card__players {
   color: #d7dad3;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .price-card__amount {
@@ -1745,7 +1745,7 @@ a {
   }
 
   .price-card__players {
-    font-size: 10px;
+    font-size: 13px;
   }
 
   .price-card__amount {

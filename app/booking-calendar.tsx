@@ -17,6 +17,7 @@ import type {
   UserRole,
 } from "@/lib/mock-db";
 import { allocateBoxes } from "@/lib/reservations/allocation.mjs";
+import { clampTeamSize } from "@/lib/booking/team-size";
 
 type Viewer = {
   id: string;
@@ -44,6 +45,7 @@ type BookingCalendarProps = {
   openingTime: string;
   closingTime: string;
   slotDurationMinutes: number;
+  initialTeamSize?: number;
 };
 
 type SelectedBox = {
@@ -372,6 +374,7 @@ export default function BookingCalendar({
   openingTime,
   closingTime,
   slotDurationMinutes,
+  initialTeamSize,
 }: BookingCalendarProps) {
   const todayDate = new Date(`${today}T12:00:00`);
   const [visibleMonth, setVisibleMonth] = useState(
@@ -379,7 +382,7 @@ export default function BookingCalendar({
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedBox, setSelectedBox] = useState<SelectedBox | null>(null);
-  const [playerCount, setPlayerCount] = useState(1);
+  const [playerCount, setPlayerCount] = useState(() => clampTeamSize(initialTeamSize));
   const [durationHours, setDurationHours] = useState(1);
   const [inviteeUsernames, setInviteeUsernames] = useState<string[]>([]);
   const [draftReservations, setDraftReservations] = useState<Reservation[]>([]);
@@ -580,9 +583,10 @@ export default function BookingCalendar({
   function openReservation(boxId: string, startTime: string) {
     if (!selectedDate || selectedDate < today) return;
     setSelectedBox({ boxId, startTime });
-    setPlayerCount(1);
+    const initialCount = clampTeamSize(initialTeamSize);
+    setPlayerCount(initialCount);
     setDurationHours(1);
-    setInviteeUsernames([]);
+    setInviteeUsernames(Array.from({ length: initialCount - 1 }, () => ""));
     setFormError(null);
     setSuccessMessage(null);
   }

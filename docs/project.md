@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
@@ -30,7 +30,7 @@ no persiste solicitudes ni procesa pagos.
 
 | Slice | Description | Keywords | Entry points | Primary agents |
 |---|---|---|---|---|
-| Sitio público | Landing adaptable, catálogo, calendario mensual y diario simulado, precios y contacto. | home, landing, juegos, plataformas, calendario, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md` | implementer, reviewer |
+| Sitio público | Landing adaptable, catálogo, calendario mensual y diario simulado, precios y contacto. | home, landing, juegos, plataformas, calendario, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
 | Cuentas | Registro local, confirmación temporal, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
 | Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
 | Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `app/api/`, `lib/reservations/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
@@ -58,6 +58,7 @@ app/                         Rutas Next.js, formularios, acciones de autenticaci
 lib/db/                      Cliente libSQL y consultas del dominio
 lib/auth/                    Hashes, confirmación y sesiones locales
 lib/mock-db/                 Modelo tipado y fixtures de demostración del dominio NAC
+lib/booking/                 Utilidades puras del flujo de reservas (tamaño de equipo).
 db/migrations/               Esquema SQL de SQLite/libSQL
 docs/context/                Mapas por slice y contexto técnico
 docs/project.md              Entrada técnica canónica para agentes

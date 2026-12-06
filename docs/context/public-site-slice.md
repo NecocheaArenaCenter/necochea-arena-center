@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-01
+last_updated: 2026-12-06
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
@@ -56,6 +56,9 @@ y acceso al juego en su plataforma; una invitación informa que NAC puede
 preparar otros títulos. Roblox se
 muestra dentro de «Otros»; sus modos y duración se indican como variables porque dependen de la
 experiencia elegida. Las imágenes de las cartas y del Home se cargan con `next/image`.
+Las tarjetas de precio enlazan a `?team=N#reservas`: al elegir una, la página baja a la sección
+de reservas y el formulario inicializa la cantidad de jugadores con ese tamaño de equipo, acotado
+a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el formulario.
 
 ## Conventions of this slice
 
@@ -68,6 +71,8 @@ experiencia elegida. Las imágenes de las cartas y del Home se cargan con `next/
   libres del mismo lado para todas las horas pedidas.
 - Las reservas enviadas desde la interfaz son borradores de prueba y no se guardan; las tablas de
   reserva ya existen, pero falta conectar el flujo transaccional.
+- Las tarjetas de precio enlazan a la sección de reservas con el query `team`; el tamaño de equipo
+  inicial debe permanecer entre 1 y 6 jugadores.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.
 
 ## Dependencies

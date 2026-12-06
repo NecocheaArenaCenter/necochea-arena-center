@@ -28,6 +28,9 @@ async function ReservationsContent() {
   if (!profile) {
     redirect("/login");
   }
+  if (profile.mustChangePassword) {
+    redirect("/cuenta/cambiar-password");
+  }
 
   const reservations = await getUserReservations(profile.id);
 

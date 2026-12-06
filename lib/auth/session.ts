@@ -19,6 +19,7 @@ export type CurrentProfile = {
   phone: string;
   email: string;
   role: "user" | "admin";
+  mustChangePassword: boolean;
 };
 
 function hashToken(token: string) {
@@ -92,7 +93,8 @@ export async function getCurrentProfile(): Promise<CurrentProfile | null> {
   if (!token) return null;
 
   const result = await getDatabase().execute({
-    sql: `SELECT p.id, p.username, p.full_name, p.phone, p.role, a.email
+    sql: `SELECT p.id, p.username, p.full_name, p.phone, p.role, a.email,
+                 COALESCE(a.must_change_password, 0) AS must_change_password
           FROM auth_sessions s
           JOIN profiles p ON p.id = s.profile_id
           JOIN auth_accounts a ON a.profile_id = p.id
@@ -107,6 +109,7 @@ export async function getCurrentProfile(): Promise<CurrentProfile | null> {
     typeof row.full_name !== "string" ||
     typeof row.phone !== "string" ||
     typeof row.email !== "string" ||
+    (row.must_change_password !== 0 && row.must_change_password !== 1) ||
     (row.role !== "user" && row.role !== "admin")
   ) {
     throw new Error("The current NAC profile has invalid database values.");
@@ -119,6 +122,7 @@ export async function getCurrentProfile(): Promise<CurrentProfile | null> {
     phone: row.phone,
     email: row.email,
     role: row.role,
+    mustChangePassword: row.must_change_password === 1,
   };
 }
 

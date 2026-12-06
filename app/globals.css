@@ -2236,6 +2236,15 @@ a {
   flex: 0 0 auto;
 }
 
+.account-menu__form {
+  width: 100%;
+  margin: 0;
+}
+
+.account-menu__form .account-menu__item {
+  width: 100%;
+}
+
 .account-menu__list {
   position: absolute;
   z-index: 40;

@@ -153,6 +153,8 @@ erDiagram
     TEXT email
     TEXT password_hash
     TEXT email_verified_at
+    TEXT pending_email
+    INTEGER must_change_password
     TEXT created_at
   }
   auth_sessions {
@@ -405,13 +407,15 @@ con `profiles`.
 | `email` | TEXT | NO | - | `COLLATE NOCASE UNIQUE`; el login acepta correo o nick. |
 | `password_hash` | TEXT | NO | - | Formato `scrypt$16384$8$1$<salt>$<hash>` en base64url. |
 | `email_verified_at` | TEXT | SÍ | NULL | `NULL` bloquea el login hasta confirmar el correo. |
+| `pending_email` | TEXT | SÍ | NULL | Correo nuevo pendiente de verificación; no cambia el login. |
+| `must_change_password` | INTEGER | NO | 0 | 1 fuerza el cambio tras un reset; se limpia al guardar. |
 | `created_at` | TEXT | NO | - | ISO-8601 UTC. |
 
 **Restricciones e índices.** `UNIQUE(email)` implícito con collation NOCASE; PK en `profile_id`.
 Cascada al borrar el perfil.
 
 **Uso.** `signUpAction` inserta; `consumeEmailVerificationToken` actualiza `email_verified_at`;
-`signInAction` y `getCurrentProfile` leen. Los perfiles demo no tienen fila acá.
+`signInAction` y `getCurrentProfile` leen; un reset del admin fija `must_change_password` y revoca las sesiones. Los perfiles demo no tienen fila acá.
 
 #### `auth_sessions`
 
@@ -591,7 +595,7 @@ aporta el perfil; `toggleGameFavoriteAction` inserta o borra; el seed inserta 15
 | `number` | INTEGER | NO | `CHECK (number BETWEEN 1 AND 6)`. |
 
 **Restricciones e índices.** PK, `UNIQUE(side, number)` y un máximo estructural de 12 filas por los
-dos CHECK. No hay `is_active` (previsto en 0010).
+dos CHECK. No hay `is_active` (previsto en 0011).
 
 **Uso.** `getCalendarData` lee ordenado por `side, number`; el seed inserta 12 boxes. Las reservas y
 el mantenimiento lo referencian con FK.
@@ -979,7 +983,7 @@ borrado son razonables. Dos matices:
 
 1. El `PRAGMA foreign_keys = ON` vive en el driver **local**; el remoto no lo ejecuta. Si Turso no lo
    tiene activo por defecto, las FKs no se aplican en producción (I9).
-2. No se usan FKs diferidas ni `ON UPDATE`; para el rebuild de 0003/0009 hará falta
+2. No se usan FKs diferidas ni `ON UPDATE`; para el rebuild de 0003/0010 hará falta
    `PRAGMA defer_foreign_keys` o el orden correcto de create/copy/drop.
 
 #### Índices: presentes vs. faltantes
@@ -1058,7 +1062,7 @@ flag de visibilidad, no compartir tablas transaccionales.
 
 ## 6. Qué falta respecto del plan F1
 
-El plan de `docs/design/reservations-backend.md` (migraciones 0003-0010) cierra una parte de los
+El plan de `docs/design/reservations-backend.md` (migraciones 0003-0011) cierra una parte de los
 hallazgos, pero **no todos**. Esta tabla separa lo que ya está planificado de lo que sigue siendo una
 decisión abierta.
 
@@ -1070,8 +1074,8 @@ decisión abierta.
 | `0006_daily_close` | `daily_closes` y `daily_close_lines`. | I3 (cierre), I7 | F3 | Planificada |
 | `0007_reservation_status_events` | Historial de estados con actor y token. | I3 | F5 | Planificada |
 | `0008_reservation_boxes_player` | `player_profile_id` en `reservation_boxes` y backfill. | I7, normalización box-jugador | F5 (opcional) | Planificada |
-| `0009_no_show_rebuild` | `no_show` en el CHECK de estado. | Máquina de estados | F5 | Planificada |
-| `0010_pc_boxes_active` | `is_active` en `pc_boxes`. | I8 (inventario), no personas | F5 (opcional) | Planificada |
+| `0010_no_show_rebuild` | `no_show` en el CHECK de estado. | Máquina de estados | F5 | Planificada |
+| `0011_pc_boxes_active` | `is_active` en `pc_boxes`. | I8 (inventario), no personas | F5 (opcional) | Planificada |
 
 **Lo que el plan no cubre** y hay que decidir antes de F1:
 
@@ -1085,7 +1089,7 @@ decisión abierta.
 - **I8 (baja de perfiles).** El plan solo agrega `is_active` a boxes, no a personas.
 - **I9 (FK en remoto).** Es configuración del driver/servidor, no migración.
 
-En resumen: 0003-0010 convierten el esquema en uno **capaz** de operar reservas y caja, pero no
+En resumen: 0003-0011 convierten el esquema en uno **capaz** de operar reservas y caja, pero no
 resuelven la separación demo/real, la privacidad del calendario, la unicidad de nicks ni la robustez
 del runner. Esas cuatro son decisiones de lanzamiento, no de fase.
 

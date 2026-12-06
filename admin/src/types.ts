@@ -136,6 +136,16 @@ export interface Profile {
   role: "user" | "admin";
   is_demo: number;
   created_at: string;
+  email: string | null;
+  favorites: string[];
+  must_change_password: number;
+}
+
+export interface ResetPasswordResult {
+  profile_id: string;
+  username: string;
+  temporary_password: string;
+  must_change_password: number;
 }
 
 export interface Game {
@@ -267,6 +277,7 @@ export interface ExpenseInput {
 
 export interface HealthPayload {
   ok: boolean;
+  version?: string;
   readonly: boolean;
   writes?: boolean;
   database: string;

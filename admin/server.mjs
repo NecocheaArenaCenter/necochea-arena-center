@@ -20,6 +20,7 @@ const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
+const ADMIN_API_VERSION = "f13";
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -627,10 +628,95 @@ function createUserRecord(body) {
     mapWriteError(error);
   }
 
-  return one(
+  const created = one(
     "SELECT id, username, full_name, phone, role, is_demo, created_at FROM profiles WHERE id = ?",
     id
   );
+  // Match the /api/profiles row shape so callers can rely on the same type.
+  return { ...created, email: input.email, favorites: [], must_change_password: 0 };
+}
+
+function listProfiles() {
+  const rows = all(
+    `SELECT p.id, p.username, p.full_name, p.phone, p.role, p.is_demo, p.created_at,
+            a.email, COALESCE(a.must_change_password, 0) AS must_change_password
+       FROM profiles p
+       LEFT JOIN auth_accounts a ON a.profile_id = p.id
+      ORDER BY p.role = 'admin' DESC, p.is_demo ASC, p.username COLLATE NOCASE`
+  );
+  const favoritesByProfile = new Map();
+  for (const favorite of all(
+    `SELECT gf.profile_id, gf.game_id, COALESCE(g.title, gf.game_id) AS title
+       FROM game_favorites gf
+       LEFT JOIN games g ON g.id = gf.game_id
+      ORDER BY title COLLATE NOCASE`
+  )) {
+    const titles = favoritesByProfile.get(favorite.profile_id);
+    if (titles) titles.push(favorite.title);
+    else favoritesByProfile.set(favorite.profile_id, [favorite.title]);
+  }
+  return rows.map((row) => ({
+    ...row,
+    email: row.email ?? null,
+    favorites: favoritesByProfile.get(row.id) ?? [],
+  }));
+}
+
+// Temporary passwords are shown once in the admin UI. Only their scrypt hash is
+// persisted; the plaintext never touches the database or the server logs.
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+const TEMP_PASSWORD_BYTE_LIMIT =
+  Math.floor(256 / TEMP_PASSWORD_ALPHABET.length) * TEMP_PASSWORD_ALPHABET.length;
+
+function generateTemporaryPassword(length = 10) {
+  let password = "";
+  while (password.length < length) {
+    // Rejection sampling keeps the distribution uniform over the alphabet.
+    for (const byte of randomBytes(length - password.length)) {
+      if (byte >= TEMP_PASSWORD_BYTE_LIMIT) continue;
+      password += TEMP_PASSWORD_ALPHABET[byte % TEMP_PASSWORD_ALPHABET.length];
+      if (password.length === length) break;
+    }
+  }
+  return password;
+}
+
+function resetUserPasswordRecord(id) {
+  const current = one(
+    `SELECT p.id, p.username, p.is_demo, a.profile_id
+       FROM profiles p
+       LEFT JOIN auth_accounts a ON a.profile_id = p.id
+      WHERE p.id = ?`,
+    id
+  );
+  if (!current) fail(404, "No existe el usuario.");
+  if (current.profile_id === null) {
+    fail(404, "Ese perfil no tiene una cuenta con contraseña.");
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = createPasswordHashSync(temporaryPassword);
+  try {
+    withWriteTransaction(() => {
+      // Revoke every open session for the account: a reset is also the recovery
+      // path for a possibly compromised session, not just a forgotten password.
+      run("DELETE FROM auth_sessions WHERE profile_id = ?", id);
+      run(
+        "UPDATE auth_accounts SET password_hash = ?, must_change_password = 1 WHERE profile_id = ?",
+        passwordHash,
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  return {
+    profile_id: current.id,
+    username: current.username,
+    temporary_password: temporaryPassword,
+    must_change_password: 1,
+  };
 }
 
 
@@ -1585,6 +1671,7 @@ function deleteExpenseRecord(id) {
 const ROUTES = {
   "/api/health": () => ({
     ok: true,
+    version: ADMIN_API_VERSION,
     readonly: false,
     writes: true,
     database: DB_PATH,
@@ -1611,12 +1698,7 @@ const ROUTES = {
          FROM pricing_tiers
         ORDER BY player_count`
     ),
-  "/api/profiles": () =>
-    all(
-      `SELECT id, username, full_name, phone, role, is_demo, created_at
-         FROM profiles
-        ORDER BY role = 'admin' DESC, is_demo ASC, username COLLATE NOCASE`
-    ),
+  "/api/profiles": () => listProfiles(),
   "/api/settings": () =>
     one(
       `SELECT id, opening_time, closing_time, slot_duration_minutes, allow_admin_extra_hours,
@@ -2734,6 +2816,12 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const resetPasswordMatch = /^\/api\/users\/([^/]+)\/reset-password$/.exec(pathname);
+  if (resetPasswordMatch) {
+    sendJson(response, 200, resetUserPasswordRecord(routeId(resetPasswordMatch[1])));
+    return;
+  }
+
   if (pathname === "/api/reservations") {
     sendJson(response, 201, createReservationRecord(body));
     return;
@@ -2945,6 +3033,8 @@ export {
   deleteExpenseRecord,
   updateSettingsRecord,
   createUserRecord,
+  listProfiles,
+  resetUserPasswordRecord,
   validateCreateUserBody,
   validateSettingsBody,
   validateCreateBody,

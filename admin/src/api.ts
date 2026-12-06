@@ -22,6 +22,7 @@ import type {
   PricingTier,
   Profile,
   ReservationRow,
+  ResetPasswordResult,
   SettingsInput,
   SiteContactRow,
   SiteSettings,
@@ -46,15 +47,29 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     let fields: Record<string, string> | null = null;
+    let bodyError: string | null = null;
     try {
       const body = (await response.json()) as {
         error?: string;
         fields?: Record<string, string>;
       };
-      if (body.error) message = body.error;
+      if (body.error) bodyError = body.error;
       if (body.fields) fields = body.fields;
     } catch {
       // keep the HTTP status message
+    }
+    const stalePost =
+      response.status === 404 &&
+      init.method === "POST" &&
+      (!bodyError || bodyError.startsWith("Ruta desconocida"));
+    if (stalePost) {
+      // Only a genuinely unknown POST route means the running admin is old.
+      // Legitimate 404s (missing entity) keep their specific server message.
+      message =
+        "La ruta no existe en el admin que está corriendo. Reiniciá el admin (npm run admin) y volvé a intentar." +
+        (bodyError ? " (" + bodyError + ")" : "");
+    } else if (bodyError) {
+      message = bodyError;
     }
     throw new ApiError(response.status, message, fields);
   }
@@ -162,3 +177,6 @@ export const deleteExpense = (id: string) =>
 
 export const createUser = (payload: CreateUserInput) =>
   post<Profile>("/api/users", payload);
+
+export const resetUserPassword = (id: string) =>
+  post<ResetPasswordResult>(`/api/users/${encodeURIComponent(id)}/reset-password`, {});

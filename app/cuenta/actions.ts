@@ -1,8 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/auth/session";
-import { changePassword } from "@/lib/auth/change-password";
+import { changePassword, completeForcedPasswordChange } from "@/lib/auth/change-password";
 import { getDatabase } from "@/lib/db/client";
 
 type ProfileField = "fullName" | "phone" | "username" | "email";
@@ -169,4 +170,28 @@ export async function changePasswordAction(
   revalidatePath("/cuenta");
 
   return { ok: true, success: "Contraseña actualizada. Tu sesión sigue activa." };
+}
+
+// Forced change after an admin reset. Only the new password is asked; the
+// pending flag is re-checked server-side and cleared on success.
+export async function completePasswordChangeAction(
+  _previousState: PasswordFormState,
+  formData: FormData
+): Promise<PasswordFormState> {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return { error: "Tu sesión venció. Volvé a iniciar sesión para cambiar tu contraseña." };
+  }
+
+  const result = await completeForcedPasswordChange(getDatabase(), profile.id, {
+    newPassword: getRaw(formData, "new_password"),
+    repeatPassword: getRaw(formData, "repeat_password"),
+  });
+
+  if (!result.ok) {
+    return { fieldErrors: result.fieldErrors, error: result.error };
+  }
+
+  revalidatePath("/cuenta");
+  redirect("/cuenta");
 }

@@ -6,7 +6,7 @@ SQLite con el sitio.
 
 - **Frontend:** Vite + React + TypeScript (`src/`), estilos propios en `src/styles.css`.
 - **API:** Node puro en `server.mjs` con `node:sqlite` (`DatabaseSync`, lectura/escritura).
-- **Base:** `../data/nac.db` (SQLite local, con 0001-0003 aplicadas y fixtures demo).
+- **Base:** `../data/nac.db` (SQLite local, con las migraciones aplicadas y fixtures demo).
 
 - **Option A:** el sitio Next y este admin corren en la misma PC contra `../data/nac.db`. Las
   escrituras del admin son escrituras reales que el calendario público lee al instante.
@@ -65,7 +65,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
 | `/api/pricing` | Tarifas por cantidad de jugadores (`pricing_tiers`, solo lectura) |
-| `/api/profiles` | Perfiles con rol y flag demo (incluye PII: es local) |
+| `/api/profiles` | Perfiles con rol, correo, favoritos, flag demo y `must_change_password` (incluye PII: es local) |
 | `/api/settings` | `site_settings` (horarios, duración de turno, `transfer_alias`) |
 | `/api/content?includeDemo=1` | Catálogo + tarifas + top 5 favoritos + settings + contacto |
 | `/api/closures?month=YYYY-MM` | Devengado del mes, conteos y detalle diario |
@@ -78,8 +78,10 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `POST /api/reservations` | Crea una reserva local (transacción única, slots al final) |
 | `POST /api/reservations/:id/approve-payment` | Aprueba el pago y pasa a `reserved` |
 | `POST /api/reservations/:id/complete` | Finaliza una reserva `reserved`/`occupied` |
+| `POST /api/users` | Crea un usuario real listo para login (rol `user`, sin correo) |
+| `POST /api/users/:id/reset-password` | Genera una contraseña temporal de 10 caracteres, la devuelve una sola vez y marca `must_change_password` |
 
-Todas las respuestas de escritura devuelven la reserva con la misma forma que
+Las respuestas de escritura de reservas devuelven la reserva con la misma forma que
 `GET /api/reservations` (incluye `players[]`, `boxes[]`, `end_date` y datos de confirmación).
 
 ### Crear reserva
@@ -172,7 +174,11 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
   organizador y cada jugador (perfiles reales y demo, sin repetir), resumen de tarifa por hora y
   total estimado, fecha/hora/duración, PCs (automáticas u opcionales), pago aprobado y notas.
   Después de cada escritura se refresca la lista.
-- **Dashboard / PCs / Juegos / Contenido web / Usuarios / Cierres:** sin cambios funcionales.
+- **Usuarios:** alta con una sola contraseña; lista con correo, teléfono, favoritos y contraseña enmascarada.
+  El badge **Admin** queda solo en la fila del dueño. **Resetear contraseña** genera una temporal
+  que se muestra una única vez (copiar + aviso) y obliga al usuario a cambiarla al ingresar. Si un POST
+  devuelve 404 porque el admin corriendo es viejo, el mensaje pide reiniciarlo.
+- **Dashboard / PCs / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
 ## Límites
 

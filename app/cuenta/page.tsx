@@ -33,6 +33,9 @@ async function AccountDetails({ searchParams }: AccountPageProps) {
   if (!profile) {
     redirect("/login");
   }
+  if (profile.mustChangePassword) {
+    redirect("/cuenta/cambiar-password");
+  }
 
   const userArea = await getUserAreaData(profile.id);
 

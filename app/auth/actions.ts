@@ -156,9 +156,10 @@ export async function signInAction(
     return { error: "El nick o la contraseña no son correctos." };
   }
 
+  let mustChangePassword = false;
   try {
     const result = await getDatabase().execute({
-      sql: `SELECT p.id, a.password_hash, a.email_verified_at
+      sql: `SELECT p.id, a.password_hash, a.email_verified_at, a.must_change_password
             FROM profiles p
             JOIN auth_accounts a ON a.profile_id = p.id
             WHERE p.is_demo = 0 AND
@@ -180,12 +181,13 @@ export async function signInAction(
     }
 
     await createSession(account.id);
+    mustChangePassword = Number(account.must_change_password) === 1;
   } catch (error) {
     console.error("SQLite sign-in failed.", error);
     return { error: "No se pudo iniciar sesión. Volvé a intentarlo." };
   }
 
-  redirect("/cuenta");
+  redirect(mustChangePassword ? "/cuenta/cambiar-password" : "/cuenta");
 }
 
 export async function signOutAction() {

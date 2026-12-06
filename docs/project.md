@@ -67,6 +67,8 @@ docs/project.md              Entrada técnica canónica para agentes
 
 - El rol `admin` se asigna desde el servidor/base de datos; nunca se acepta del formulario público.
 - Las contraseñas se almacenan como hashes scrypt; los perfiles demo no tienen credenciales.
+- Un reset administrativo genera una contraseña temporal de un solo uso y marca `must_change_password`;
+  el usuario debe elegir una nueva antes de volver a la cuenta.
 - Los importes de dominio se guardan como números enteros en pesos argentinos, sin formato
   localizado dentro de los datos.
 - Una reserva de equipo ocupa un box por integrante durante todo el intervalo reservado.

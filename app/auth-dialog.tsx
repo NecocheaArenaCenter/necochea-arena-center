@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import AccountPanel from "@/app/cuenta/account-panel";
 import AuthForm from "@/app/auth-form";
+import { signOutAction } from "@/app/auth/actions";
 import { OPEN_AUTH_DIALOG_EVENT } from "@/app/auth-dialog-events";
 import type { UserAreaData } from "@/lib/db/queries";
 import type { CurrentProfile } from "@/lib/auth/session";
@@ -284,17 +286,33 @@ export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
               aria-label="Cuenta"
               onKeyDown={onMenuListKeyDown}
             >
-              {ACCOUNT_TABS.map((item) => (
-                <button
-                  key={item.tab}
+              {profile.mustChangePassword ? (
+                <Link
                   className="account-menu__item"
-                  type="button"
                   role="menuitem"
-                  onClick={() => openPanel(item.tab)}
+                  href="/cuenta/cambiar-password"
+                  onClick={() => setIsMenuOpen(false)}
                 >
-                  {item.label}
+                  Cambiar contraseña
+                </Link>
+              ) : (
+                ACCOUNT_TABS.map((item) => (
+                  <button
+                    key={item.tab}
+                    className="account-menu__item"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => openPanel(item.tab)}
+                  >
+                    {item.label}
+                  </button>
+                ))
+              )}
+              <form action={signOutAction} className="account-menu__form">
+                <button className="account-menu__item" type="submit" role="menuitem">
+                  Cerrar sesión
                 </button>
-              ))}
+              </form>
             </div>
           )}
         </div>

@@ -674,6 +674,53 @@ input {
   white-space: nowrap;
 }
 
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.password-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.password-mask {
+  letter-spacing: 2px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.favorites-cell {
+  max-width: 240px;
+  font-size: 12px;
+}
+
+.temp-password {
+  display: grid;
+  gap: 10px;
+}
+
+.temp-password__code {
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  letter-spacing: 2px;
+  word-break: break-all;
+}
+
+.temp-password__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 /* Badges & chips */
 
 .badge {
@@ -1275,6 +1322,10 @@ input {
 .button--sm {
   padding: 5px 10px;
   font-size: 12px;
+}
+
+.button--ghost {
+  background: transparent;
 }
 
 .button__plus {

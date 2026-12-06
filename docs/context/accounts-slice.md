@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-01
+last_updated: 2026-12-05
 status: active
 description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
 tags: [slice, generality, auth, sqlite, profiles]
@@ -31,6 +31,9 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 - `lib/auth/session.ts` — hash de contraseñas, confirmación y sesiones HttpOnly.
 - `lib/db/client.ts` — cliente libSQL compartido.
 - `db/migrations/0001_initial.sql` — perfiles, credenciales, tokens y sesiones.
+- `db/migrations/0009_password_reset.sql` — flag `must_change_password` en `auth_accounts`.
+- `lib/auth/change-password.ts` — cambio normal y cambio forzado tras un reset.
+- `app/cuenta/cambiar-password/page.tsx` — página obligatoria cuando el flag está activo.
 
 ## How it works
 
@@ -39,6 +42,11 @@ SHA-256 de confirmación con vencimiento de 24 horas. El enlace de desarrollo co
 sola vez, confirma la cuenta y crea una sesión. El login acepta nick o correo; la cookie de sesión
 es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; la asignación de
 `admin` se hace directamente en la base y nunca desde el formulario.
+
+Un reset desde el admin genera una contraseña temporal de 10 caracteres, guarda solo su hash scrypt
+y marca `auth_accounts.must_change_password = 1`. El login redirige a `/cuenta/cambiar-password`,
+que pide nueva + repetir y limpia el flag al guardar; la contraseña anterior deja de ser válida.
+El reset también revoca las sesiones abiertas de ese perfil.
 
 ## Conventions of this slice
 
@@ -49,6 +57,7 @@ es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; l
 - Los perfiles demo se guardan con `is_demo = 1`, sin credenciales y con unicidad separada de las
   cuentas reales.
 - El registro en producción permanece deshabilitado mientras no haya un proveedor de correo real.
+- Las contraseñas nunca se muestran: el admin solo puede resetearlas a una temporal de un solo uso.
 
 ## Dependencies
 
@@ -61,4 +70,5 @@ es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; l
 
 - El proveedor de correo de producción todavía no está elegido; por eso el registro real está
   bloqueado fuera de desarrollo.
-- No hay panel admin ni credenciales de demostración. No usar contraseñas fijas en el código.
+- El panel admin es local (`admin/`, 127.0.0.1) y no tiene autenticación propia; no exponerlo en red.
+- No usar contraseñas fijas en el código.

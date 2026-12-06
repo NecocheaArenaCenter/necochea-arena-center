@@ -60,7 +60,7 @@ Este documento fija el diseño del backend de reservas de NAC y el contrato que 
    TTL**) → `reserved` solo cuando un admin confirma el comprobante (`payment_status='approved'`,
    `method='transfer'`, `confirmed_by`, `confirmed_at`, `proof_reference`); hasta entonces bloquea;
    el admin puede cancelar y liberar. `occupied` es opcional; luego `completed`; `cancelled` con
-   devolución. `reserved` = pagada/confirmada. `no_show` queda diferido a 0009. `payment_status` es
+   devolución. `reserved` = pagada/confirmada. `no_show` queda diferido a 0010. `payment_status` es
    independiente: `pending | approved | rejected | expired | refunded | partially_refunded`.
 5. Pago **dual**: el monto es `pricing_tier.hourly_price_ars × duration_hours` (ARS). El usuario
    elige MercadoPago (online completo) **o** transferencia a `site_settings.transfer_alias`
@@ -390,7 +390,7 @@ Estados del CHECK: `pending_payment`, `reserved`, `occupied`, `completed`, `canc
 | `occupied` | `completed` | admin | fin alcanzado | evento |
 | `reserved` | `cancelled` | admin | antes del inicio | devolución según política (j); borra franjas; evento |
 | `occupied` | `cancelled` | admin | caso excepcional | no libera franjas pasadas; devolución; evento |
-| `pending_payment` o `reserved` | `no_show` | admin | no se presentó | **DIFERIDO**: requiere migración 0009 con rebuild |
+| `pending_payment` o `reserved` | `no_show` | admin | no se presentó | **DIFERIDO**: requiere migración 0010 con rebuild |
 | `completed` o `cancelled` | cualquiera | nadie | estado terminal | corregir con nota o nueva reserva |
 
 ### Estado del pago
@@ -422,7 +422,7 @@ transferencia, `approved` se acompaña de `confirmed_by`, `confirmed_at` y `conf
   `refunds.provider = NULL`; no hay API de reembolso. Se registra igual para auditar el neto.
 - La política de devolución (§10 j) define el monto; el sistema no la inventa.
 - `no_show` no existe: el CHECK actual no lo acepta y SQLite no altera un CHECK in place. Se agrega
-  en 0009 (rebuild). Mientras tanto, UI y API no deben ofrecerlo.
+  en 0010 (rebuild). Mientras tanto, UI y API no deben ofrecerlo.
 
 ### Auditoría de estados
 
@@ -879,7 +879,7 @@ payout de MP es manual/asistida: no hay acreditación automática contra un banc
   `payment_status`, `payment_preference_id`, `confirmed_by`, `confirmed_at`, `confirmation_source`,
   `proof_reference` (nullable),
   `updated_at`, `cancelled_at`, `cancelled_by_profile_id`, `notes`, `created_by_profile_id`,
-  `external_ref`, índices `(date, status)` y `(visibility, date)`. `no_show` se agrega recién en 0009.
+  `external_ref`, índices `(date, status)` y `(visibility, date)`. `no_show` se agrega recién en 0010.
 
 ### `reservation_players`
 
@@ -913,7 +913,7 @@ payout de MP es manual/asistida: no hay acreditación automática contra un banc
 
 - **Rol:** catálogo de los 12 puestos (A/B × 1..6).
 - **Ya soporta:** lado, número y unicidad.
-- **Cambios (opcional, 0010):** `is_active` para retirar un puesto sin borrar historia. El
+- **Cambios (opcional, 0011):** `is_active` para retirar un puesto sin borrar historia. El
   mantenimiento temporal ya se cubre con `box_maintenance`.
 
 ### `site_settings`
@@ -1161,11 +1161,11 @@ Evitar `;` dentro de literales y no usar `batch()` para el claim.
 - **0007_reservation_status_events.sql** — historial de estados con actor y token.
 - **0008_reservation_boxes_player.sql** — `player_profile_id` nullable en `reservation_boxes` y
   backfill por posición (solo si se aprueba multi-box).
-- **0009_no_show_rebuild.sql** — rebuild de `reservations` para sumar `no_show` al CHECK (solo si se
+- **0010_no_show_rebuild.sql** — rebuild de `reservations` para sumar `no_show` al CHECK (solo si se
   aprueba). Requiere tratamiento especial: el runner envuelve en `batch()` y parte por `;`; usar
   `PRAGMA defer_foreign_keys = ON` como primera sentencia o un script dedicado, y probar la
   restauración antes.
-- **0010_pc_boxes_active.sql** — `is_active` en `pc_boxes` (opcional).
+- **0011_pc_boxes_active.sql** — `is_active` en `pc_boxes` (opcional).
 
 ## Trazabilidad con el plan
 

@@ -15,7 +15,6 @@ export function CreateUserModal({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -33,10 +32,6 @@ export function CreateUserModal({
     event.preventDefault();
     setError(null);
     setFields({});
-    if (confirmPassword !== "" && confirmPassword !== password) {
-      setFields({ password: "Las contraseñas no coinciden." });
-      return;
-    }
     setSubmitting(true);
     try {
       const saved = await createUser({
@@ -145,38 +140,23 @@ export function CreateUserModal({
             {fields.email ? <span className="field-error">{fields.email}</span> : null}
           </label>
         </div>
-        <div className="form-grid">
-          <label className="form-field">
-            <span className="form-field__label">Contraseña inicial</span>
-            <input
-              type="password"
-              value={password}
-              minLength={8}
-              maxLength={128}
-              required
-              autoComplete="new-password"
-              onChange={(event) => {
-                setPassword(event.target.value);
-                clearField("password");
-              }}
-            />
-            <span className="form-hint">Entre 8 y 128 caracteres.</span>
-            {fields.password ? <span className="field-error">{fields.password}</span> : null}
-          </label>
-          <label className="form-field">
-            <span className="form-field__label">Repetir contraseña (opcional)</span>
-            <input
-              type="password"
-              value={confirmPassword}
-              maxLength={128}
-              autoComplete="new-password"
-              onChange={(event) => {
-                setConfirmPassword(event.target.value);
-                clearField("password");
-              }}
-            />
-          </label>
-        </div>
+        <label className="form-field">
+          <span className="form-field__label">Contraseña inicial</span>
+          <input
+            type="password"
+            value={password}
+            minLength={8}
+            maxLength={128}
+            required
+            autoComplete="new-password"
+            onChange={(event) => {
+              setPassword(event.target.value);
+              clearField("password");
+            }}
+          />
+          <span className="form-hint">Entre 8 y 128 caracteres.</span>
+          {fields.password ? <span className="field-error">{fields.password}</span> : null}
+        </label>
         <p className="form-hint">
           El usuario se crea con rol <strong>user</strong> y correo ya verificado. No se envía ningún
           email.

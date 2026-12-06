@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import AccountPanel from "@/app/cuenta/account-panel";
+import AccountPanel, { type AccountPanelView } from "@/app/cuenta/account-panel";
 import AuthForm from "@/app/auth-form";
 import { signOutAction } from "@/app/auth/actions";
 import { OPEN_AUTH_DIALOG_EVENT } from "@/app/auth-dialog-events";
@@ -18,6 +19,7 @@ type AccountTab = "perfil" | "reservas";
 type AuthDialogProps = {
   profile: CurrentProfile | null;
   userArea: UserAreaData | null;
+  initialAccountView?: AccountPanelView | null;
 };
 
 const ACCOUNT_TABS: ReadonlyArray<{ label: string; tab: AccountTab }> = [
@@ -25,15 +27,24 @@ const ACCOUNT_TABS: ReadonlyArray<{ label: string; tab: AccountTab }> = [
   { label: "Reservas", tab: "reservas" },
 ];
 
+const subscribeToClient = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 function getMenuItems(menu: HTMLElement | null) {
   if (!menu) return [];
   return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
 }
 
-export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
+export default function AuthDialog({
+  profile,
+  userArea,
+  initialAccountView = null,
+}: AuthDialogProps) {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [panelTab, setPanelTab] = useState<AccountTab | null>(null);
+  const [accountView, setAccountView] = useState<AccountPanelView | null>(initialAccountView);
   const [mode, setMode] = useState<AuthMode>("login");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -42,6 +53,12 @@ export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
   const pendingMenuFocusRef = useRef<"first" | "last" | null>(null);
   const menuId = useId();
   const isAuthenticated = profile !== null;
+  const isClient = useSyncExternalStore(
+    subscribeToClient,
+    getClientSnapshot,
+    getServerSnapshot
+  );
+
 
   useEffect(() => {
     function openLoginDialog() {
@@ -170,12 +187,15 @@ export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
 
   function openPanel(tab: AccountTab) {
     setIsMenuOpen(false);
-    setPanelTab(tab);
+    setAccountView(tab);
   }
 
   function closePanel() {
-    setPanelTab(null);
+    setAccountView(null);
     triggerRef.current?.focus();
+    if (new URLSearchParams(window.location.search).has("cuenta")) {
+      router.replace("/", { scroll: false });
+    }
   }
 
   function handleMenuEscapeAndTab(event: ReactKeyboardEvent<HTMLElement>) {
@@ -290,7 +310,7 @@ export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
                 <Link
                   className="account-menu__item"
                   role="menuitem"
-                  href="/cuenta/cambiar-password"
+                  href="/?cuenta=cambiar-password"
                   onClick={() => setIsMenuOpen(false)}
                 >
                   Cambiar contraseña
@@ -376,9 +396,10 @@ export default function AuthDialog({ profile, userArea }: AuthDialogProps) {
         document.body
       )}
 
-      {panelTab && profile && userArea && (
+      {isClient && accountView && profile && userArea && (
         <AccountPanel
-          initialTab={panelTab}
+          key={accountView}
+          initialView={accountView}
           onClose={closePanel}
           profile={profile}
           userArea={userArea}

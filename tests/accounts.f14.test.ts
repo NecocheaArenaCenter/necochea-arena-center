@@ -9,7 +9,7 @@ function readSource(relative: string) {
 describe("F14 post-login landing", () => {
   it("sends a normal sign-in to home and keeps the forced change branch", () => {
     const source = readSource("app/auth/actions.ts");
-    expect(source.includes('mustChangePassword ? "/cuenta/cambiar-password" : "/"')).toBe(true);
+    expect(source.includes('mustChangePassword ? "/?cuenta=cambiar-password" : "/"')).toBe(true);
     expect(source.includes('mustChangePassword ? "/cuenta/cambiar-password" : "/cuenta"')).toBe(
       false
     );
@@ -19,7 +19,7 @@ describe("F14 post-login landing", () => {
     const source = readSource("app/auth/callback/route.ts");
     expect(source.includes("consumeEmailVerificationToken")).toBe(true);
     expect(source.includes("mustChangePassword")).toBe(true);
-    expect(source.includes('mustChangePassword ? "/cuenta/cambiar-password" : "/"')).toBe(true);
+    expect(source.includes('mustChangePassword ? "/?cuenta=cambiar-password" : "/"')).toBe(true);
   });
 
   it("selects must_change_password inside the email verification transaction", () => {

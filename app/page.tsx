@@ -30,7 +30,7 @@ function contactHref(value: string): string | null {
 }
 
 type HomePageProps = {
-  searchParams: Promise<{ team?: string }>;
+  searchParams: Promise<{ team?: string; cuenta?: string }>;
 };
 
 export default function Home({ searchParams }: HomePageProps) {
@@ -49,7 +49,7 @@ export default function Home({ searchParams }: HomePageProps) {
 
 async function HomeContent({ searchParams }: HomePageProps) {
   await connection();
-  const { team } = await searchParams;
+  const { team, cuenta } = await searchParams;
   const initialTeamSize = clampTeamSize(team);
   const [catalog, contacts, settings, profile] = await Promise.all([
     getCatalogData(),
@@ -58,6 +58,18 @@ async function HomeContent({ searchParams }: HomePageProps) {
     getCurrentProfile(),
   ]);
   const userArea = profile ? await getUserAreaData(profile.id) : null;
+  const requestedAccountView =
+    cuenta === "perfil" || cuenta === "reservas" || cuenta === "cambiar-password"
+      ? cuenta
+      : null;
+  let accountView: "perfil" | "reservas" | "cambiar-password" | null = null;
+  if (profile && requestedAccountView) {
+    if (profile.mustChangePassword) {
+      accountView = "cambiar-password";
+    } else {
+      accountView = requestedAccountView === "cambiar-password" ? "perfil" : requestedAccountView;
+    }
+  }
   const { platforms, games, favorites, pricing: prices } = catalog;
 
   const contactByKey = new Map(contacts.map((contact) => [contact.key, contact]));
@@ -85,12 +97,12 @@ async function HomeContent({ searchParams }: HomePageProps) {
         </a>
         <nav className="main-nav" aria-label="Navegación principal">
           <a href="#home">Home</a>
-          <a href="#juegos">Juegos</a>
+          <a href="#catalogo">Juegos</a>
           <a href="#reservas">Reservas</a>
           <a href="#precios">Precios</a>
           <a href="#contacto">Contacto</a>
         </nav>
-        <AuthDialog profile={profile} userArea={userArea} />
+        <AuthDialog key={accountView ?? "home"} profile={profile} userArea={userArea} initialAccountView={accountView} />
       </header>
 
       <main>

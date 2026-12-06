@@ -187,7 +187,7 @@ export async function signInAction(
     return { error: "No se pudo iniciar sesión. Volvé a intentarlo." };
   }
 
-  redirect(mustChangePassword ? "/cuenta/cambiar-password" : "/");
+  redirect(mustChangePassword ? "/?cuenta=cambiar-password" : "/");
 }
 
 export async function signOutAction() {
@@ -195,7 +195,7 @@ export async function signOutAction() {
     await destroySession();
   } catch (error) {
     console.error("SQLite sign-out failed.", error);
-    redirect("/cuenta?error=logout");
+    redirect("/?cuenta=perfil");
   }
   redirect("/");
 }

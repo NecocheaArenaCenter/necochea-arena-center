@@ -25,7 +25,7 @@ sitio, pero su lógica vive en el slice de cuentas.
 ## Entry points
 
 - `app/page.tsx` — composición del Home y consumo de plataformas, juegos y tarifas simuladas.
-- `app/game-catalog.tsx` — selección interactiva de plataforma y fichas de juego.
+- `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
 - `app/booking-calendar.tsx` — calendario mensual/diario, estados de muestra y formulario de
   reserva de prueba.
 - `app/booking-calendar-loader.tsx` — carga en servidor del rol y filtrado de datos pasados.
@@ -44,8 +44,7 @@ calendario del cliente muestra un mes a la
 vez; al seleccionar un día, renderiza los turnos desde la hora de apertura hasta el cierre y asigna
 un box por jugador al crear una reserva de prueba. El servidor comprueba el rol antes de enviar
 datos históricos: visitantes y usuarios ven hoy y fechas futuras; admins pueden consultar fechas
-anteriores. El tooltip de cada PC reservada identifica al jugador asignado a ese box. Los enlaces
-de navegación desplazan a secciones de la misma página. El catálogo permite filtrar juegos por
+anteriores. El tooltip de cada PC reservada identifica al jugador asignado a ese box. Los enlaces de navegación desplazan a secciones de la misma página; «Juegos» apunta a `#catalogo`, el catálogo por plataforma, que queda debajo de los favoritos y compensa la cabecera fija con `scroll-margin-top`. El catálogo permite filtrar juegos por
 plataforma; las cartas muestran solo la imagen y al seleccionarla se abre una ficha modal integrada
 con portada, detalles y favorito. La ficha entra con una animación breve y adaptable a preferencias
 de movimiento reducido; permanece por encima del resto del contenido y se cierra con su botón, Escape

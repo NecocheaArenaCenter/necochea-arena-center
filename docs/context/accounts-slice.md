@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 status: active
 description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
 tags: [slice, generality, auth, sqlite, profiles]
@@ -26,14 +26,15 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 - `app/auth/actions.ts` — Server Actions de registro, login y cierre de sesión.
 - `app/auth-form.tsx` y `app/auth-dialog.tsx` — formularios y presentación de acceso.
 - `app/auth/callback/route.ts` — retorno de confirmación de correo.
-- `app/cuenta/page.tsx` — lectura del perfil de la sesión.
+- `app/cuenta/page.tsx` - redirección al panel de cuenta sobre el Home.
+- `app/cuenta/account-panel.tsx` - panel de perfil, contraseña y reservas superpuesto al Home.
 - `app/booking-calendar-loader.tsx` — lectura del rol para determinar el acceso al historial.
 - `lib/auth/session.ts` — hash de contraseñas, confirmación y sesiones HttpOnly.
 - `lib/db/client.ts` — cliente libSQL compartido.
 - `db/migrations/0001_initial.sql` — perfiles, credenciales, tokens y sesiones.
 - `db/migrations/0009_password_reset.sql` — flag `must_change_password` en `auth_accounts`.
 - `lib/auth/change-password.ts` — cambio normal y cambio forzado tras un reset.
-- `app/cuenta/cambiar-password/page.tsx` — página obligatoria cuando el flag está activo.
+- `app/cuenta/cambiar-password/page.tsx` - redirección al panel cuando el flag está activo.
 
 ## How it works
 
@@ -44,9 +45,9 @@ es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; l
 `admin` se hace directamente en la base y nunca desde el formulario.
 
 Un reset desde el admin genera una contraseña temporal de 10 caracteres, guarda solo su hash scrypt
-y marca `auth_accounts.must_change_password = 1`. El login redirige a `/cuenta/cambiar-password`,
-que pide nueva + repetir y limpia el flag al guardar; la contraseña anterior deja de ser válida.
-El reset también revoca las sesiones abiertas de ese perfil.
+y marca `auth_accounts.must_change_password = 1`. El login redirige a `/?cuenta=cambiar-password`, donde el panel sobre el Home pide nueva + repetir y limpia el flag al guardar; al terminar queda abierto el perfil. La contraseña anterior deja de ser válida y el reset revoca las sesiones abiertas.
+
+El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cuenta/cambiar-password` y `/cuenta/reservas` redirigen a `/?cuenta=perfil`, `/?cuenta=cambiar-password` o `/?cuenta=reservas`; el Home lee ese query y abre el panel. Cerrar con el botón, Escape o clic afuera vuelve a `/`.
 
 ## Conventions of this slice
 

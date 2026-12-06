@@ -134,8 +134,6 @@ export async function updateProfileAction(
   }
 
   revalidatePath("/");
-  revalidatePath("/cuenta");
-  revalidatePath("/cuenta/reservas");
 
   return {
     ok: true,
@@ -167,7 +165,7 @@ export async function changePasswordAction(
     return { fieldErrors: result.fieldErrors, error: result.error };
   }
 
-  revalidatePath("/cuenta");
+  revalidatePath("/");
 
   return { ok: true, success: "Contraseña actualizada. Tu sesión sigue activa." };
 }
@@ -192,6 +190,6 @@ export async function completePasswordChangeAction(
     return { fieldErrors: result.fieldErrors, error: result.error };
   }
 
-  revalidatePath("/cuenta");
-  redirect("/cuenta");
+  revalidatePath("/");
+  redirect("/?cuenta=perfil");
 }

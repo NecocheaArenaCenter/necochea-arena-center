@@ -24,6 +24,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=confirmation", request.url));
   }
 
-  const destination = mustChangePassword ? "/cuenta/cambiar-password" : "/";
+  const destination = mustChangePassword ? "/?cuenta=cambiar-password" : "/";
   return NextResponse.redirect(new URL(destination, request.url));
 }

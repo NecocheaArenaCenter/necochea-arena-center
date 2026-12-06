@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./helpers/test-db";
@@ -289,7 +289,7 @@ describe("F13 UI and stale-route safeguards", () => {
 
   it("guards the account pages and exposes the forced change form", () => {
     const account = readSource("app/cuenta/page.tsx");
-    expect(account.includes('redirect("/cuenta/cambiar-password")')).toBe(true);
+    expect(account.includes('redirect(profile.mustChangePassword ? "/?cuenta=cambiar-password" : "/?cuenta=perfil")')).toBe(true);
     const form = readSource("app/cuenta/cambiar-password/forced-change-password-form.tsx");
     expect(form.includes("new_password")).toBe(true);
     expect(form.includes("repeat_password")).toBe(true);

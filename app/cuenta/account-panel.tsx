@@ -5,25 +5,31 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import AccountProfile from "@/app/cuenta/account-profile";
 import AccountReservations from "@/app/cuenta/account-reservations";
+import ForcedChangePasswordForm from "@/app/cuenta/cambiar-password/forced-change-password-form";
 import type { UserAreaData } from "@/lib/db/queries";
 import type { CurrentProfile } from "@/lib/auth/session";
 
 type AccountTab = "perfil" | "reservas";
 
+export type AccountPanelView = AccountTab | "cambiar-password";
+
 type AccountPanelProps = {
-  initialTab: AccountTab;
+  initialView: AccountPanelView;
   onClose: () => void;
   profile: CurrentProfile;
   userArea: UserAreaData;
 };
 
 export default function AccountPanel({
-  initialTab,
+  initialView,
   onClose,
   profile,
   userArea,
 }: AccountPanelProps) {
-  const [tab, setTab] = useState<AccountTab>(initialTab);
+  const forcedPasswordChange = initialView === "cambiar-password";
+  const [tab, setTab] = useState<AccountTab>(
+    initialView === "reservas" ? "reservas" : "perfil"
+  );
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
 
@@ -35,7 +41,10 @@ export default function AccountPanel({
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    const initialFocus =
+      panelRef.current?.querySelector<HTMLElement>("[data-autofocus]") ??
+      panelRef.current?.querySelector<HTMLElement>("input");
+    initialFocus?.focus();
 
     function onKeyDown(event: KeyboardEvent) {
       // A nested native <dialog> (the shared game ficha) owns Esc and Tab while open.
@@ -108,32 +117,34 @@ export default function AccountPanel({
             <span id="account-panel-title">MI CUENTA</span>
           </span>
 
-          <div className="account-panel__tabs" role="tablist" aria-label="Secciones de la cuenta">
-            <button
-              id="account-tab-perfil"
-              className="account-panel__tab"
-              type="button"
-              role="tab"
-              aria-selected={tab === "perfil"}
-              aria-controls="account-tabpanel-perfil"
-              data-autofocus={tab === "perfil" ? "true" : undefined}
-              onClick={() => setTab("perfil")}
-            >
-              Perfil
-            </button>
-            <button
-              id="account-tab-reservas"
-              className="account-panel__tab"
-              type="button"
-              role="tab"
-              aria-selected={tab === "reservas"}
-              aria-controls="account-tabpanel-reservas"
-              data-autofocus={tab === "reservas" ? "true" : undefined}
-              onClick={() => setTab("reservas")}
-            >
-              Reservas
-            </button>
-          </div>
+          {!forcedPasswordChange && (
+            <div className="account-panel__tabs" role="tablist" aria-label="Secciones de la cuenta">
+              <button
+                id="account-tab-perfil"
+                className="account-panel__tab"
+                type="button"
+                role="tab"
+                aria-selected={tab === "perfil"}
+                aria-controls="account-tabpanel-perfil"
+                data-autofocus={tab === "perfil" ? "true" : undefined}
+                onClick={() => setTab("perfil")}
+              >
+                Perfil
+              </button>
+              <button
+                id="account-tab-reservas"
+                className="account-panel__tab"
+                type="button"
+                role="tab"
+                aria-selected={tab === "reservas"}
+                aria-controls="account-tabpanel-reservas"
+                data-autofocus={tab === "reservas" ? "true" : undefined}
+                onClick={() => setTab("reservas")}
+              >
+                Reservas
+              </button>
+            </div>
+          )}
 
           <button
             className="account-panel__close"
@@ -146,40 +157,54 @@ export default function AccountPanel({
         </header>
 
         <div className="account-panel__body">
-          <div
-            id="account-tabpanel-perfil"
-            role="tabpanel"
-            aria-labelledby="account-tab-perfil"
-            hidden={tab !== "perfil"}
-          >
-            {tab === "perfil" && (
-              <AccountProfile
-                profile={profile}
-                pendingEmail={userArea.pendingEmail}
-                favorites={userArea.favorites}
-                favoriteGames={userArea.favoriteGames}
-                platforms={userArea.platforms}
-                favoriteCounts={userArea.favoriteCounts}
-                onOpenReservations={() => setTab("reservas")}
-                onClose={onClose}
-              />
-            )}
-          </div>
+          {forcedPasswordChange ? (
+            <section className="account-content">
+              <p className="eyebrow"><span className="status-dot" /> CUENTA NAC</p>
+              <h1>Cambiá tu <span>contraseña</span>.</h1>
+              <p className="account-intro">
+                Entraste con una contraseña temporal. Antes de continuar, elegí una contraseña
+                nueva que solo vos conozcas. La temporal dejará de funcionar.
+              </p>
+              <ForcedChangePasswordForm />
+            </section>
+          ) : (
+            <>
+              <div
+                id="account-tabpanel-perfil"
+                role="tabpanel"
+                aria-labelledby="account-tab-perfil"
+                hidden={tab !== "perfil"}
+              >
+                {tab === "perfil" && (
+                  <AccountProfile
+                    profile={profile}
+                    pendingEmail={userArea.pendingEmail}
+                    favorites={userArea.favorites}
+                    favoriteGames={userArea.favoriteGames}
+                    platforms={userArea.platforms}
+                    favoriteCounts={userArea.favoriteCounts}
+                    onOpenReservations={() => setTab("reservas")}
+                    onClose={onClose}
+                  />
+                )}
+              </div>
 
-          <div
-            id="account-tabpanel-reservas"
-            role="tabpanel"
-            aria-labelledby="account-tab-reservas"
-            hidden={tab !== "reservas"}
-          >
-            {tab === "reservas" && (
-              <AccountReservations
-                profileId={profile.id}
-                reservations={userArea.reservations}
-                onNewReservation={handleNewReservation}
-              />
-            )}
-          </div>
+              <div
+                id="account-tabpanel-reservas"
+                role="tabpanel"
+                aria-labelledby="account-tab-reservas"
+                hidden={tab !== "reservas"}
+              >
+                {tab === "reservas" && (
+                  <AccountReservations
+                    profileId={profile.id}
+                    reservations={userArea.reservations}
+                    onNewReservation={handleNewReservation}
+                  />
+                )}
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>,

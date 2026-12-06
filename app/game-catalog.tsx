@@ -122,7 +122,7 @@ export default function GameCatalog({
         </p>
       </aside>
 
-      <div className="platform-catalog">
+      <div className="platform-catalog" id="catalogo">
         <div className="platform-catalog__heading">
           <p className="eyebrow">CATÁLOGO POR PLATAFORMA</p>
           <span>Encontrá tu próximo juego</span>

@@ -16,6 +16,7 @@ import type {
   Reservation,
   UserRole,
 } from "@/lib/mock-db";
+import { allocateBoxes } from "@/lib/reservations/allocation.mjs";
 
 type Viewer = {
   id: string;
@@ -480,22 +481,10 @@ export default function BookingCalendar({
     : 1;
   const selectedTier = pricing.find((tier) => tier.playerCount === playerCount);
 
-  const allocation = useMemo(() => {
+  const freeBoxes = useMemo(() => {
     if (!selectedDate || !selectedBox) return [];
-
-    const selectedPc = boxes.find((box) => box.id === selectedBox.boxId);
-    if (!selectedPc) return [];
-
     const startMinutes = toMinutes(selectedBox.startTime);
-    const candidateBoxes = boxes
-      .filter((box) => box.side === selectedPc.side)
-      .sort((left, right) => left.number - right.number);
-    const orderedBoxes = [
-      selectedPc,
-      ...candidateBoxes.filter((box) => box.id !== selectedPc.id),
-    ];
-
-    return orderedBoxes
+    return boxes
       .filter((box) =>
         Array.from({ length: durationHours }, (_, index) => {
           const slotStart = toTime(startMinutes + index * slotDurationMinutes);
@@ -512,18 +501,38 @@ export default function BookingCalendar({
           );
         }).every(Boolean)
       )
-      .slice(0, playerCount)
-      .map((box) => box.id);
+      .map((box) => ({ id: box.id, side: box.side, number: box.number }));
   }, [
     allReservations,
     boxes,
     durationHours,
     maintenance,
-    playerCount,
-    selectedBox,
     selectedDate,
+    selectedBox,
     slotDurationMinutes,
   ]);
+
+  // Prefer contiguous same-side PCs; fall back to a best-effort allocation and
+  // a warning when the free set is fragmented (F10).
+  const allocationResult = useMemo(() => {
+    if (!selectedDate || !selectedBox) return null;
+    return allocateBoxes({
+      freeBoxes,
+      teamSize: playerCount,
+      preferredBoxId: selectedBox.boxId,
+    });
+  }, [freeBoxes, playerCount, selectedBox, selectedDate]);
+
+  const allocation = allocationResult ? allocationResult.boxes : [];
+  const allocationWarning =
+    allocationResult && allocation.length === playerCount ? allocationResult.warning : null;
+
+  // Keep the demo team size within the PCs free for the whole interval.
+  useEffect(() => {
+    if (!allocationResult) return;
+    const next = allocationResult.maxTeamSize >= 1 ? allocationResult.maxTeamSize : 1;
+    if (next < playerCount) updatePlayerCount(next);
+  }, [allocationResult, playerCount]);
 
   const timeSlots = Array.from(
     {
@@ -622,7 +631,7 @@ export default function BookingCalendar({
     }
 
     if (allocation.length !== playerCount) {
-      setFormError("No hay suficientes PCs libres de ese lado para todo el turno.");
+      setFormError("No hay suficientes PCs libres para todo el turno.");
       return;
     }
 
@@ -794,11 +803,21 @@ export default function BookingCalendar({
                       value={playerCount}
                       onChange={(event) => updatePlayerCount(Number(event.target.value))}
                     >
-                      {pricing.map((tier) => (
-                        <option key={tier.playerCount} value={tier.playerCount}>
-                          {tier.label}
-                        </option>
-                      ))}
+                      {pricing.map((tier) => {
+                        const unavailable =
+                          allocationResult !== null &&
+                          tier.playerCount > allocationResult.maxTeamSize;
+                        return (
+                          <option
+                            key={tier.playerCount}
+                            value={tier.playerCount}
+                            disabled={unavailable}
+                          >
+                            {tier.label}
+                            {unavailable ? " · sin PCs libres" : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
 
@@ -851,13 +870,24 @@ export default function BookingCalendar({
                   </label>
 
                   <div className="booking-form__allocation">
-                    <span>PCs asignadas automáticamente en el lado {boxes.find((box) => box.id === selectedBox.boxId)?.side}</span>
+                    <span>
+                      PCs libres para {durationHours} {durationHours === 1 ? "hora" : "horas"}:{" "}
+                      {freeBoxes.length}
+                      {allocationResult && allocationResult.maxTeamSize < 6
+                        ? ` · máximo ${allocationResult.maxTeamSize} jugadores`
+                        : ""}
+                    </span>
                     <strong>
                       {allocation.length > 0
                         ? allocation.join(", ")
                         : "No hay PCs suficientes para esta duración"}
                     </strong>
                   </div>
+                  {allocationWarning ? (
+                    <p className="booking-feedback booking-feedback--warning" role="status">
+                      {allocationWarning}
+                    </p>
+                  ) : null}
 
                   {selectedTier && (
                     <p className="booking-form__total">

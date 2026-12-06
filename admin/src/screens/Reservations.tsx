@@ -108,6 +108,11 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
           </div>
         ) : null}
       </dl>
+      {row.allocation && !row.allocation.contiguous ? (
+        <div className="callout callout--warn">
+          {row.allocation.warning ?? "Algunos jugadores no estarán en PCs contiguas."}
+        </div>
+      ) : null}
       <p className="panel__note">
         Las acciones de pago y cierre escriben en la SQLite local compartida con el sitio.
       </p>

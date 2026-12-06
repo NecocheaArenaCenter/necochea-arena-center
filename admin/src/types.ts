@@ -43,8 +43,14 @@ export interface ReservationRow {
   organizer_name: string;
   players: string[];
   boxes: string[];
+  allocation?: AllocationSummary;
 }
 
+export interface AllocationSummary {
+  boxes: string[];
+  contiguous: boolean;
+  warning: string | null;
+}
 export interface BoxWindow {
   reservation_id: string;
   start_time: string;
@@ -269,6 +275,29 @@ export interface ApiErrorPayload {
   fields?: Record<string, string>;
 }
 
+export interface AvailabilityFreeBox {
+  id: string;
+  side: "A" | "B";
+  number: number;
+}
+
+export interface AvailabilityPayload {
+  date: string;
+  start: string;
+  durationHours: number;
+  openingTime: string;
+  closingTime: string;
+  slotDurationMinutes: number;
+  freeCount: number;
+  totalBoxes: number;
+  perSide: { A: number; B: number };
+  bestRun: number;
+  maxTeamSize: number;
+  freeBoxes: AvailabilityFreeBox[];
+  suggestedBoxes: string[];
+  contiguous: boolean;
+  warning: string | null;
+}
 export interface PlatformInput {
   id?: string;
   name: string;

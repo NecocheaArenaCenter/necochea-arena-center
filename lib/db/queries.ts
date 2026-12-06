@@ -10,6 +10,7 @@ import type {
   Reservation,
 } from "@/lib/mock-db/types";
 import { getDatabase } from "@/lib/db/client";
+import { evaluateAllocation } from "@/lib/reservations/allocation.mjs";
 
 function stringValue(value: DatabaseValue, field: string): string {
   if (typeof value !== "string") {
@@ -381,6 +382,10 @@ export type UserReservation = {
   totalPriceArs: number;
   endDate: string;
   boxes: UserReservationBox[];
+  /** Whether the assigned PCs form a same-side contiguous run (F10). */
+  contiguous: boolean;
+  /** Organizer-facing warning when the PCs are not contiguous; null otherwise. */
+  contiguityWarning: string | null;
   players: UserReservationPlayer[];
   viewerRole: "organizer" | "guest";
 };
@@ -501,6 +506,8 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
   return reservationResult.rows.map((row) => {
     const id = stringValue(row.id, "id");
     const organizerProfileId = stringValue(row.organizer_profile_id, "organizer_profile_id");
+    const boxes = boxesByReservation.get(id) ?? [];
+    const allocation = evaluateAllocation(boxes);
     const players = (playersByReservation.get(id) ?? []).map((player) => {
       const isOrganizer =
         player.profileId !== null && player.profileId === organizerProfileId;
@@ -529,7 +536,9 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
       paymentStatus: reservationPaymentStatusValue(row.payment_status),
       paymentMethod: reservationPaymentMethodValue(row.payment_method),
       totalPriceArs: numberValue(row.total_price_ars, "total_price_ars"),
-      boxes: boxesByReservation.get(id) ?? [],
+      boxes,
+      contiguous: allocation.contiguous,
+      contiguityWarning: allocation.warning,
       players,
       viewerRole: organizerProfileId === profileId ? "organizer" : "guest",
     } satisfies UserReservation;

@@ -1,7 +1,8 @@
-﻿import { randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { DatabaseClient, DatabaseRow, DatabaseTransaction } from "../db/driver";
 import { databaseErrorKind, isReservationSlotConflict } from "../db/errors";
 import { loadSettings } from "./read";
+import { allocateBoxes } from "./allocation.mjs";
 import {
   InsufficientBoxesError,
   MaintenanceConflictError,
@@ -163,7 +164,7 @@ async function selectBoxes(
   playerCount: number,
   preferredBoxId: string | null | undefined,
   slotDurationMinutes: number
-): Promise<string[]> {
+): Promise<{ boxIds: string[]; contiguous: boolean; warning: string | null }> {
   const dates = Array.from(new Set(slots.map((slot) => slot.date)));
   const times = Array.from(new Set(slots.map((slot) => slot.time)));
 
@@ -199,25 +200,18 @@ async function selectBoxes(
     });
   }
 
-  const ordered: Array<{ id: string; side: "A" | "B"; number: number }> = [];
-  const preferred = preferredBoxId ? free.find((box) => box.id === preferredBoxId) : undefined;
-  if (preferred) ordered.push(preferred);
-  const preferredSide = preferred?.side;
-
-  const rest = free
-    .filter((box) => box.id !== preferred?.id)
-    .sort((a, b) => {
-      const sideRank = (box: { side: "A" | "B" }) =>
-        preferredSide ? (box.side === preferredSide ? 0 : 1) : 0;
-      const rankA = sideRank(a);
-      const rankB = sideRank(b);
-      if (rankA !== rankB) return rankA - rankB;
-      if (a.side !== b.side) return a.side.localeCompare(b.side);
-      return a.number - b.number;
-    });
-
-  ordered.push(...rest);
-  return ordered.slice(0, playerCount).map((box) => box.id);
+  // Delegate ordering to the shared allocator so the public service and the
+  // admin produce the same contiguous-first allocation (and the same warning).
+  const allocation = allocateBoxes({
+    freeBoxes: free,
+    teamSize: playerCount,
+    preferredBoxId: preferredBoxId ?? null,
+  });
+  return {
+    boxIds: allocation.boxes,
+    contiguous: allocation.contiguous,
+    warning: allocation.warning,
+  };
 }
 
 async function assertNoMaintenance(
@@ -372,7 +366,7 @@ export async function createReservation(
     if (side !== "A" && side !== "B") throw new Error(`PC box has an invalid side "${side}".`);
     return { id: textValue(row, "id"), side, number: integerValue(row, "number") };
   });
-  const boxIds = await selectBoxes(
+  const allocation = await selectBoxes(
     db,
     boxes,
     slots,
@@ -380,6 +374,7 @@ export async function createReservation(
     input.preferredBoxId,
     slotDurationMinutes
   );
+  const boxIds = allocation.boxIds;
 
   const reservationId = randomUUID();
   const conflicts: SlotConflict[] = slots.flatMap((slot) =>
@@ -520,6 +515,8 @@ export async function createReservation(
     organizerProfileId: input.organizerProfileId,
     playerProfileIds: players,
     boxIds,
+    contiguous: allocation.contiguous,
+    warning: allocation.warning,
     hourlyPriceArs,
     totalPriceArs,
     transferAlias: method === "transfer" ? settings.transferAlias : undefined,

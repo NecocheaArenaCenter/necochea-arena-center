@@ -8,6 +8,12 @@ import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import {
+  allocateBoxes,
+  evaluateAllocation,
+  summarizeFreeBoxes,
+  CONTIGUITY_WARNING,
+} from "../lib/reservations/allocation.mjs";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
@@ -177,6 +183,19 @@ const RESERVATION_COLUMNS = `
 `;
 
 function decorateReservation(row) {
+  const boxRows = all(
+    `SELECT rb.box_id, b.side, b.number
+       FROM reservation_boxes rb
+       JOIN pc_boxes b ON b.id = rb.box_id
+      WHERE rb.reservation_id = ?
+      ORDER BY rb.position`,
+    row.id
+  );
+  const boxes = boxRows.map((box) => ({
+    id: box.box_id,
+    side: box.side,
+    number: box.number,
+  }));
   return {
     ...row,
     players: all(
@@ -189,10 +208,8 @@ function decorateReservation(row) {
     )
       .map((player) => player.name)
       .filter((name) => typeof name === "string" && name.length > 0),
-    boxes: all(
-      `SELECT box_id FROM reservation_boxes WHERE reservation_id = ? ORDER BY position`,
-      row.id
-    ).map((box) => box.box_id),
+    boxes: boxes.map((box) => box.id),
+    allocation: evaluateAllocation(boxes),
   };
 }
 
@@ -1855,6 +1872,7 @@ function prepareReservation(input) {
   }));
 
   let boxIds;
+  let allocation;
   if (input.boxIds) {
     if (input.boxIds.length !== playerCount) {
       fail(422, `Elegí exactamente ${playerCount} PC(s), una por jugador.`, {
@@ -1875,8 +1893,13 @@ function prepareReservation(input) {
         });
       }
     }
+    allocation = evaluateAllocation(
+      boxIds.map((boxId) => boxes.find((box) => box.id === boxId)).filter(Boolean)
+    );
   } else {
-    const free = boxes.filter((box) => !boxConflict(box.id, slots, slotDurationMinutes));
+    const free = boxes
+      .filter((box) => !boxConflict(box.id, slots, slotDurationMinutes))
+      .map((box) => ({ id: box.id, side: box.side, number: box.number }));
     if (free.length < playerCount) {
       fail(
         409,
@@ -1884,7 +1907,8 @@ function prepareReservation(input) {
         { box_ids: "No hay PCs libres suficientes para ese horario." }
       );
     }
-    boxIds = free.slice(0, playerCount).map((box) => box.id);
+    allocation = allocateBoxes({ freeBoxes: free, teamSize: playerCount });
+    boxIds = allocation.boxes;
   }
 
   const tier = one(`SELECT hourly_price_ars FROM pricing_tiers WHERE player_count = ?`, playerCount);
@@ -1901,6 +1925,7 @@ function prepareReservation(input) {
     end,
     slots,
     boxIds,
+    allocation,
     organizerId: organizer.id,
     players: members,
     playerCount,
@@ -1909,6 +1934,79 @@ function prepareReservation(input) {
     settings,
   };
 }
+function availabilityFor(date, startTime, durationHours, teamSize) {
+  const settings = settingsRow();
+  const slotDurationMinutes = Number(settings.slot_duration_minutes);
+  if (!Number.isInteger(slotDurationMinutes) || slotDurationMinutes <= 0) {
+    throw new Error("site_settings.slot_duration_minutes inválido.");
+  }
+  if (!Number.isInteger(durationHours) || durationHours < 1 || durationHours > 6) {
+    fail(422, "La duración debe estar entre 1 y 6 horas.", {
+      duration_hours: "Elegí entre 1 y 6 horas.",
+    });
+  }
+  const totalMinutes = durationHours * 60;
+  if (totalMinutes % slotDurationMinutes !== 0) {
+    fail(422, "La duración no se alinea con la grilla de turnos.", {
+      duration_hours: "La duración no coincide con la grilla de turnos.",
+    });
+  }
+  const openingMinute = minutesFromTime(settings.opening_time);
+  const closingMinute = minutesFromTime(settings.closing_time);
+  const startMinute = minutesFromTime(startTime);
+  if (startMinute < openingMinute || startMinute >= closingMinute) {
+    fail(422, "El horario de inicio está fuera del horario de atención.", {
+      start_time: `El horario de atención es ${settings.opening_time} a ${settings.closing_time}.`,
+    });
+  }
+  if ((startMinute - openingMinute) % slotDurationMinutes !== 0) {
+    fail(422, "El horario de inicio no cae en la grilla de turnos.", {
+      start_time: "Elegí un horario que coincida con la grilla.",
+    });
+  }
+  const end = shiftDateTime(date, startTime, totalMinutes);
+  if (end.date === date && minutesFromTime(end.time) > closingMinute) {
+    fail(422, "La reserva termina después del horario de cierre.", {
+      duration_hours: "Acortá la duración o elegí un horario más temprano.",
+    });
+  }
+
+  const slots = [];
+  for (let index = 0; index < totalMinutes / slotDurationMinutes; index += 1) {
+    const shifted = shiftDateTime(date, startTime, index * slotDurationMinutes);
+    slots.push({ date: shifted.date, time: shifted.time });
+  }
+
+  const boxes = all(`SELECT id, side, number FROM pc_boxes ORDER BY side, number`).map((row) => ({
+    id: row.id,
+    side: row.side,
+    number: row.number,
+  }));
+  const freeBoxes = boxes
+    .filter((box) => !boxConflict(box.id, slots, slotDurationMinutes))
+    .map((box) => ({ id: box.id, side: box.side, number: box.number }));
+  const summary = summarizeFreeBoxes(freeBoxes);
+  const requested = Number.isInteger(teamSize) ? teamSize : summary.maxTeamSize;
+  const allocation = allocateBoxes({ freeBoxes, teamSize: requested });
+  return {
+    date,
+    start: startTime,
+    durationHours,
+    openingTime: settings.opening_time,
+    closingTime: settings.closing_time,
+    slotDurationMinutes,
+    freeCount: summary.freeCount,
+    totalBoxes: boxes.length,
+    perSide: summary.perSide,
+    bestRun: summary.bestRun,
+    maxTeamSize: summary.maxTeamSize,
+    freeBoxes,
+    suggestedBoxes: allocation.boxes,
+    contiguous: allocation.contiguous,
+    warning: allocation.warning,
+  };
+}
+
 function withWriteTransaction(work) {
   const database = getDb();
   let open = false;
@@ -2027,7 +2125,19 @@ function createReservationRecord(body) {
         throw error;
       }
 
-      return reservationById(id);
+      const created = reservationById(id);
+      if (created && created.allocation && !created.allocation.contiguous) {
+        run(
+          `INSERT INTO reservation_events
+             (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+           VALUES (?, ?, 'reservation.contiguity_warning', 'admin-local', 'admin', ?, ?, NULL)`,
+          randomUUID(),
+          id,
+          created.allocation.warning ?? CONTIGUITY_WARNING,
+          nowIso
+        );
+      }
+      return created;
     });
   } catch (error) {
     mapWriteError(error);
@@ -2291,6 +2401,38 @@ function handleGet(url, response) {
     return;
   }
 
+  if (url.pathname === "/api/availability") {
+    const date = url.searchParams.get("date");
+    const start = url.searchParams.get("start");
+    const durationRaw = url.searchParams.get("duration");
+    const teamRaw = url.searchParams.get("teamSize");
+    if (date === null || !isDate(date)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+      return;
+    }
+    if (start === null || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) {
+      sendJson(response, 400, { error: "Parametro start invalido; se espera HH:mm." });
+      return;
+    }
+    const duration = Number(durationRaw);
+    if (!Number.isInteger(duration) || duration < 1 || duration > 6) {
+      sendJson(response, 400, { error: "Parametro duration invalido; se espera 1..6." });
+      return;
+    }
+    let teamSize;
+    if (teamRaw !== null) {
+      const parsed = Number(teamRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > MAX_PLAYERS) {
+        sendJson(response, 400, {
+          error: `Parametro teamSize invalido; se espera 1..${MAX_PLAYERS}.`,
+        });
+        return;
+      }
+      teamSize = parsed;
+    }
+    sendJson(response, 200, availabilityFor(date, start, duration, teamSize));
+    return;
+  }
   const handler = ROUTES[url.pathname];
   if (!handler) {
     sendJson(response, 404, { error: `Ruta desconocida: ${url.pathname}` });
@@ -2509,6 +2651,7 @@ export {
   validateSettingsBody,
   validateCreateBody,
   prepareReservation,
+  availabilityFor,
   closeAdminDb,
   HttpError,
 };

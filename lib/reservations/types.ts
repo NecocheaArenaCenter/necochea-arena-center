@@ -1,4 +1,4 @@
-﻿export type ReservationStatus =
+export type ReservationStatus =
   | "pending_payment"
   | "reserved"
   | "occupied"
@@ -102,6 +102,10 @@ export type CreateReservationResult = {
   organizerProfileId: string;
   playerProfileIds: string[];
   boxIds: string[];
+  /** Whether the assigned PCs form a same-side contiguous run. */
+  contiguous?: boolean;
+  /** Present when the allocation is not contiguous (organizer-facing warning). */
+  warning?: string | null;
   hourlyPriceArs: number;
   totalPriceArs: number;
   transferAlias?: string;

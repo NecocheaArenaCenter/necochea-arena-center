@@ -1,4 +1,5 @@
 import type {
+  AvailabilityPayload,
   BoxInfo,
   ClosuresPayload,
   ContactInput,
@@ -75,6 +76,16 @@ export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
 export const fetchSettings = () => get<SiteSettings>("/api/settings");
+export const fetchAvailability = (
+  date: string,
+  start: string,
+  duration: number,
+  teamSize?: number
+) => {
+  const params = new URLSearchParams({ date, start, duration: String(duration) });
+  if (teamSize !== undefined) params.set("teamSize", String(teamSize));
+  return get<AvailabilityPayload>(`/api/availability?${params.toString()}`);
+};
 export const fetchContent = (includeDemo = false) =>
   get<ContentPayload>(`/api/content?includeDemo=${includeDemo ? "1" : "0"}`);
 export const fetchClosuresRange = (from: string, to: string) =>

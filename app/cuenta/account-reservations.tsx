@@ -162,6 +162,12 @@ export default function AccountReservations({
                   </span>
                 </div>
 
+                {reservation.contiguityWarning ? (
+                  <p className="reservation-contiguity-warning" role="status">
+                    {reservation.contiguityWarning}
+                  </p>
+                ) : null}
+
                 <div className="reservation-boxes">
                   <span className="reservation-card__label">Boxes asignados</span>
                   <p>

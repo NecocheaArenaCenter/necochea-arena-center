@@ -2254,3 +2254,19 @@ input {
 .cancel-confirm .modal__actions {
   margin-top: 12px;
 }
+
+/* F10 - contiguous allocation helpers */
+.availability-summary {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.availability-summary strong {
+  color: var(--amber);
+}
+
+.box-option--disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

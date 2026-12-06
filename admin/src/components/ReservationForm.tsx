@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   createReservation,
+  fetchAvailability,
   fetchPricing,
   fetchProfiles,
   fetchSettings,
 } from "../api";
 import { useApi } from "../useApi";
 import type {
+  AvailabilityPayload,
   CreateReservationPayload,
   PricingTier,
   ReservationRow,
@@ -67,6 +69,9 @@ export function ReservationForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [availability, setAvailability] = useState<AvailabilityPayload | null>(null);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
   useEffect(() => {
     setFormDate(date);
@@ -83,11 +88,53 @@ export function ReservationForm({
     setBoxIds((previous) => previous.slice(0, teamSize));
   }, [teamSize]);
 
+  // Refresh availability whenever the interval (date/start/duration) or the
+  // requested team size changes. The endpoint caps the team by the PCs free for
+  // the whole interval and suggests a contiguous-first allocation.
+  useEffect(() => {
+    let alive = true;
+    setAvailabilityLoading(true);
+    setAvailabilityError(null);
+    fetchAvailability(formDate, startTime, duration, teamSize)
+      .then((data) => {
+        if (!alive) return;
+        setAvailability(data);
+        setAvailabilityLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        setAvailability(null);
+        setAvailabilityLoading(false);
+        setAvailabilityError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [formDate, startTime, duration, teamSize]);
+
+  // Keep the chosen team size within the PCs actually free for the interval.
+  useEffect(() => {
+    if (!availability) return;
+    const next = availability.maxTeamSize >= 1 ? availability.maxTeamSize : 1;
+    if (next < teamSize) setTeamSize(next);
+  }, [availability, teamSize]);
+
+  // Drop manually selected PCs that stopped being free for the interval.
+  useEffect(() => {
+    if (!availability) return;
+    const free = new Set(availability.freeBoxes.map((box) => box.id));
+    setBoxIds((previous) => {
+      const next = previous.filter((id) => free.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [availability]);
+
   const tier = useMemo(
     () => teamOptions.find((option) => option.player_count === teamSize) ?? null,
     [teamOptions, teamSize]
   );
   const totalEstimate = tier ? tier.hourly_price_ars * duration : null;
+  const maxTeamSize = availability ? availability.maxTeamSize : teamOptions.length;
 
   const organizerExclude = useMemo(
     () =>
@@ -154,6 +201,12 @@ export function ReservationForm({
     setError(null);
     setFields({});
 
+    if (availability && availability.maxTeamSize < teamSize) {
+      setError("No hay PCs libres suficientes para ese horario y duración.");
+      setFields({ team_size: "Elegí un equipo más chico o cambiá el horario." });
+      return;
+    }
+
     if (!organizer) {
       setError("Elegí un organizador.");
       setFields({ organizer_username: "Elegí un organizador." });
@@ -210,6 +263,14 @@ export function ReservationForm({
       setError(`Elegí exactamente ${teamSize} PC(s) o usá la asignación automática.`);
       return;
     }
+    if (!autoBoxes && availability) {
+      const free = new Set(availability.freeBoxes.map((box) => box.id));
+      if (boxIds.some((id) => !free.has(id))) {
+        setError("Elegiste PCs ocupadas o en mantenimiento para ese horario.");
+        setFields({ box_ids: "Hay PCs no disponibles seleccionadas." });
+        return;
+      }
+    }
 
     const payload: CreateReservationPayload = {
       date: formDate,
@@ -256,7 +317,11 @@ export function ReservationForm({
             type="submit"
             form="reservation-form"
             className="button button--primary"
-            disabled={submitting}
+            disabled={
+              submitting ||
+              availabilityLoading ||
+              (availability !== null && availability.maxTeamSize < teamSize)
+            }
           >
             {submitting ? "Guardando..." : "Crear reserva"}
           </button>
@@ -283,11 +348,19 @@ export function ReservationForm({
               value={teamSize}
               onChange={(event) => setTeamSize(Number(event.target.value))}
             >
-              {teamOptions.map((option) => (
-                <option key={option.player_count} value={option.player_count}>
-                  {option.label} · {money(option.hourly_price_ars)}/h
-                </option>
-              ))}
+              {teamOptions.map((option) => {
+                const unavailable = option.player_count > maxTeamSize;
+                return (
+                  <option
+                    key={option.player_count}
+                    value={option.player_count}
+                    disabled={unavailable}
+                  >
+                    {option.label} · {money(option.hourly_price_ars)}/h
+                    {unavailable ? " · sin PCs libres" : ""}
+                  </option>
+                );
+              })}
             </select>
             {fields.team_size ? <span className="field-error">{fields.team_size}</span> : null}
           </label>
@@ -332,6 +405,26 @@ export function ReservationForm({
             ) : null}
           </label>
         </div>
+
+        <div className="callout availability-summary">
+          {availabilityLoading ? (
+            <span>Calculando PCs libres para el intervalo...</span>
+          ) : availability ? (
+            <>
+              <span>
+                PCs libres: <strong>{availability.freeCount}</strong> de {availability.totalBoxes}{" "}
+                (A: {availability.perSide.A} / B: {availability.perSide.B}) · mayor bloque contiguo:{" "}
+                {availability.bestRun} · máximo {availability.maxTeamSize} jugadores.
+              </span>
+              <span>Sugerencia: {availability.suggestedBoxes.join(", ") || "sin PCs libres"}</span>
+            </>
+          ) : (
+            <span>{availabilityError ?? "Sin datos de disponibilidad."}</span>
+          )}
+        </div>
+        {availability && !availability.contiguous && availability.warning ? (
+          <div className="callout callout--warn">{availability.warning}</div>
+        ) : null}
 
         <fieldset className="form-fieldset">
           <legend>
@@ -451,17 +544,26 @@ export function ReservationForm({
           </label>
           {!autoBoxes ? (
             <div className="box-picker">
-              {BOX_IDS.map((boxId) => (
-                <label key={boxId} className="box-option">
-                  <input
-                    type="checkbox"
-                    checked={boxIds.includes(boxId)}
-                    disabled={!boxIds.includes(boxId) && boxIds.length >= teamSize}
-                    onChange={() => toggleBox(boxId)}
-                  />
-                  {boxId}
-                </label>
-              ))}
+              {BOX_IDS.map((boxId) => {
+                const free = availability
+                  ? availability.freeBoxes.some((box) => box.id === boxId)
+                  : true;
+                const limitReached = !boxIds.includes(boxId) && boxIds.length >= teamSize;
+                return (
+                  <label
+                    key={boxId}
+                    className={"box-option" + (free ? "" : " box-option--disabled")}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={boxIds.includes(boxId)}
+                      disabled={!free || limitReached}
+                      onChange={() => toggleBox(boxId)}
+                    />
+                    {boxId}
+                  </label>
+                );
+              })}
             </div>
           ) : null}
           <p className="form-hint">

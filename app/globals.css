@@ -4332,3 +4332,20 @@ a {
   cursor: progress;
   opacity: 0.7;
 }
+
+/* F10 - contiguity warnings */
+.reservation-contiguity-warning {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(246, 199, 106, 0.32);
+  background: rgba(246, 199, 106, 0.07);
+  color: #f6c76a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.booking-feedback--warning {
+  border: 1px solid rgba(246, 199, 106, 0.32);
+  background: rgba(246, 199, 106, 0.08);
+  color: #f6c76a;
+}

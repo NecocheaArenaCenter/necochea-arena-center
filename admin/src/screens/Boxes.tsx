@@ -4,6 +4,7 @@ import { BoxDayModal } from "../components/BoxDayModal";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
+import { PilotCard } from "../components/PilotCard";
 import { StatusBadge } from "../components/StatusBadge";
 import { longDate, shortDate } from "../format";
 import { useApi } from "../useApi";
@@ -112,7 +113,7 @@ function PcCard({ pc, onDetail }: { pc: PcInfo; onDetail: (id: string) => void }
 }
 
 export function Boxes({ date }: { date: string }) {
-  const { data, loading, error } = useApi(() => fetchPcs(date), [date]);
+  const { data, loading, error } = useApi(() => fetchPcs(date), [date], { pollMs: 5000 });
   const [detailPc, setDetailPc] = useState<string | null>(null);
   const boxes = data?.boxes ?? [];
   const sideA = boxes.filter((box) => box.side === "A");
@@ -124,7 +125,7 @@ export function Boxes({ date }: { date: string }) {
       {data ? (
         <Panel
           title="Estado de las PCs"
-          subtitle={longDate(date) + " · 12 boxes (A1-A6, B1-B6) · sin agente instalado"}
+          subtitle={longDate(date) + " · 12 boxes demo (A1-A6, B1-B6) + piloto DarioPC"}
           actions={
             <div className="chips">
               <span className="chip chip--ok">Libre</span>
@@ -135,6 +136,7 @@ export function Boxes({ date }: { date: string }) {
           }
         >
           <div className="callout callout--info">{data.note}</div>
+          {data.pilot ? <PilotCard pilot={data.pilot} /> : null}
           {boxes.length === 0 ? (
             <EmptyState
               title="No se encontraron boxes"
@@ -161,8 +163,10 @@ export function Boxes({ date }: { date: string }) {
             </div>
           )}
           <p className="panel__note">
-            {data.agent.note} El panel es de solo lectura en esta fase: no envía comandos a las
-            PCs. Los controles se habilitan cuando el agente esté instalado y conectado.
+            {data.agent.note} El piloto DarioPC acepta comandos desde su tarjeta cuando el agente
+            está en línea. Los 12 boxes demo (A1-A6, B1-B6) siguen de solo lectura: no envían
+            comandos. Los avisos de 15 y 5 minutos del piloto son manuales: los dispara el operador,
+            no un temporizador de reservas.
           </p>
         </Panel>
       ) : null}

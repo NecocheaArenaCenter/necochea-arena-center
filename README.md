@@ -58,20 +58,25 @@ El registro en producción permanece deshabilitado hasta configurar un proveedor
 la confirmación de cuentas. No se debe mostrar una confirmación si no se envió el correo.
 
 
-## Entorno de control de las 12 PCs (F18)
+## Entorno de control de las 12 PCs (F18/F19)
 
-El entorno de las 12 PCs gaming está **preparado** a nivel de diseño y panel, pero las PCs todavía
-no se compraron y no hay agentes instalados. La pantalla **PCs** del admin local muestra los 12
-boxes, la sesión actual y las próximas reservas, con los controles deshabilitados ("Requiere agente
-en la PC"). La API `GET /api/pcs` es de solo lectura.
+El entorno de las 12 PCs gaming está **diseñado** y el panel **PCs** ya muestra los 12 boxes demo
+con sesión actual y próximas reservas. Los 12 boxes siguen siendo de demostración y de solo lectura;
+sus controles quedan deshabilitados ("Requiere agente en la PC").
 
-El diseño completo (arquitectura, protocolo del agente, restauración por VHDX (elegida); alternativas UWF / Deep Freeze
-Enterprise, checklist de compra y caché de juegos) está en
-[docs/design/pc-control.md](docs/design/pc-control.md). No se ejecutan comandos de hardware en esta
-fase.
+**F19 implementa el agente piloto** para una PC spare con Windows 10 Pro (`DarioPC`,
+192.168.1.8): un binario Go de bandeja que conecta **outbound** al admin en `192.168.1.6:3100`,
+reporta heartbeat cada 5 s y acepta `status`, `lock`, `unlock`, avisos 15/5, `ping` y `reboot`. El
+código y la instalación están en [`agent/README.md`](agent/README.md); se registra con
+`npm run agent:register -- --id DarioPC --display-name "DarioPC" --ip 192.168.1.8` y requiere una
+regla de firewall de entrada TCP 3100 en la PC admin acotada a la LAN. Nunca se expone el 3100 a
+Internet.
 
-El piloto se hace primero en una PC spare con Windows 10 Pro usando un agente Go (tray) en
-preparación; las 12 PCs se compran después.
+El diseño completo (arquitectura, protocolo, restauración por VHDX elegida, alternativas UWF / Deep
+Freeze Enterprise, checklist de compra y caché de juegos) está en
+[docs/design/pc-control.md](docs/design/pc-control.md). El **VHDX (abuelo/padre/hijo) y los
+temporizadores de sesión siguen pendientes**; en esta fase los avisos 15/5 los dispara el operador,
+no una reserva.
 
 ## Producción en Vercel
 

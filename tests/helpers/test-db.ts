@@ -7,6 +7,7 @@ import {
   type DatabaseClient,
   type InStatement,
 } from "../../lib/db/driver";
+import { hashAgentToken } from "../../lib/pc-agent/registry.mjs";
 
 export type TestDatabase = {
   db: DatabaseClient;
@@ -96,4 +97,46 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       rmSync(directory, { recursive: true, force: true });
     },
   };
+}
+
+export type TestAgentInput = {
+  id?: string;
+  displayName?: string;
+  hostname?: string;
+  ip?: string;
+  token?: string;
+};
+
+/**
+ * Upserts a pilot agent row for F19 tests and returns the plain token. The
+ * upsert only rotates token_hash so previously queued commands are preserved.
+ */
+export async function registerTestAgent(
+  db: DatabaseClient,
+  overrides: TestAgentInput = {}
+): Promise<string> {
+  const agent = {
+    id: "DarioPC",
+    displayName: "DarioPC",
+    hostname: "DarioPC",
+    ip: "192.168.1.8",
+    token: "a".repeat(64),
+    ...overrides,
+  };
+  await db.execute(
+    `INSERT INTO pc_agents
+       (id, hostname, display_name, ip, token_hash, last_seen, state, agent_mode,
+        version, uptime_seconds, locked, created_at)
+     VALUES (?, ?, ?, ?, ?, NULL, 'idle', 'tray', '', 0, 0, ?)
+     ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash`,
+    [
+      agent.id,
+      agent.hostname,
+      agent.displayName,
+      agent.ip,
+      hashAgentToken(agent.token),
+      "2030-01-01T00:00:00.000Z",
+    ]
+  );
+  return agent.token;
 }

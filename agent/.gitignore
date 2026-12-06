@@ -1,0 +1,5 @@
+# Local agent artifacts
+/bin/
+/config.json
+*.log
+*.log.1

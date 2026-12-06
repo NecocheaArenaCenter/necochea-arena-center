@@ -48,3 +48,9 @@ next-env.d.ts
 # admin local shell (F2)
 /admin/node_modules/
 /admin/dist/
+
+# pilot agent local files (F19)
+/agent/config.json
+/agent/bin/
+/agent/logs/
+/agent/*.log

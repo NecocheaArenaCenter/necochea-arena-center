@@ -1,16 +1,18 @@
 ---
 last_updated: 2026-12-06
 status: active
-description: Diseño del entorno de control de las 12 PCs gaming: VHDX differencing elegido, agente por PC, protocolo LAN, sesiones, compra y distribución del padre.
+description: Diseño del entorno de control de las 12 PCs gaming: VHDX differencing elegido, agente piloto F19 y control LAN, sesiones, compra y distribución del padre.
 tags: [design, pcs, agente, lan, sesiones, vhdx, restore, cache]
-version: 1.1
+version: 1.2
 ---
 
 # Control de las 12 PCs - Diseño del entorno (F18)
 
-> **Estado:** documento de diseño + esqueleto de panel. **No** hay agente instalado, **no** hay PCs
-> compradas y **no** se modificó ningún equipo. Esta fase deja el entorno preparado para cuando
-> llegue el hardware; la compra, el piloto y el despliegue son fases posteriores.
+> **Estado:** diseño + panel (F18) + **agente piloto F19 implementado en código** y cubierto por
+> build/tests. El agente Go (tray) implementa heartbeat/estado, lock/unlock con overlay, avisos 15/5
+> y reboot por la LAN (puerto 3100), pero **la instalación y verificación en la PC `DarioPC` siguen
+> pendientes**. **No** hay PCs compradas y **no** se modificó ningún equipo; el piloto VHDX
+> (abuelo/padre/hijo) sigue pendiente.
 >
 > **Decisión ejecutiva (2026-12-06):** la restauración elegida es **VHDX con differencing**
 > (padre inmutable + hijo efímero por sesión). **UWF** y **Deep Freeze Enterprise** quedan como
@@ -71,6 +73,17 @@ Dejar preparado el entorno operativo de las **12 PCs gaming** de NAC antes de co
 - MercadoPago, Turso, correo o despliegue en Vercel.
 - Compra o instalación del hardware.
 
+### Implementado en F19 (piloto de agente)
+
+- Listener LAN en el admin sobre `0.0.0.0:3100` (el loopback `3001` no cambia) y base `pc_agents` /
+  `pc_commands` (migración `0011_pc_agents.sql`).
+- Agente **Go single binary** (tray con auto-start) que conecta **outbound** con
+  `Authorization: Bearer`.
+- Comandos implementados: `status`, `lock`, `unlock`, `warning` (overlay 15/5), `reboot` y `ping`.
+  Los comandos de VHDX (`session_start`, `session_end`, `maintenance`, `recreate_child`,
+  `reset_system`, `update_image`) siguen **solo en diseño**.
+- Instalación, registro y operación en [`agent/README.md`](../../agent/README.md).
+
 ## 2. Arquitectura
 
 ```text
@@ -114,21 +127,58 @@ Dejar preparado el entorno operativo de las **12 PCs gaming** de NAC antes de co
 - Hostnames fijos: `NAC-PC-A1` ... `NAC-PC-A6`, `NAC-PC-B1` ... `NAC-PC-B6`; IP por DHCP reservado o
   estática.
 
-### Modelo de datos propuesto (solo diseño; no se migra en F18)
+### Modelo de datos
+
+`pc_agents` y `pc_commands` están **implementadas** por `db/migrations/0011_pc_agents.sql`. Las demás
+tablas siguen en diseño y se migran cuando llegue el VHDX.
 
 | Tabla | Campos mínimos | Uso |
 |---|---|---|
-| `pc_agents` | `pc_id`, `token_hash`, `version`, `agent_mode`, `last_seen_at`, `status`, `restore_state` | Registro y autenticación de cada agente (tray/servicio en el piloto). |
+| `pc_agents` | **Implementada:** `id`, `hostname`, `display_name`, `ip`, `token_hash`, `last_seen`, `state` (`idle|locked|warning|rebooting`), `agent_mode` (`tray|service`), `version`, `uptime_seconds`, `locked`, `created_at`. | Registro y autenticación de cada agente. |
 | `pc_abuelo` | `volume`, `version`, `path`, `sealed_at`, `checksum`, `status` | Imagen maestra read-only en la PC admin. |
 | `pc_parents` | `pc_id`, `volume`, `version`, `source_version`, `path`, `sealed_at`, `checksum`, `status` | Copia local del abuelo en cada PC; padre de boot y versiones anteriores. |
 | `pc_sessions` | `id`, `pc_id`, `reservation_id?`, `started_at`, `ends_at`, `status`, `ended_at`, `ended_reason`, `parent_versions`, `child_ids` | Sesión activa o histórica y qué versiones de abuelo/padre usó. |
-| `pc_commands` | `id`, `pc_id`, `type`, `payload`, `status`, `issued_at`, `acked_at`, `error`, `idempotency_key` | Cola de comandos con acuse. |
+| `pc_commands` | **Implementada:** `id`, `pc_id`, `type`, `payload`, `status` (`pending|sent|acked|failed`), `issued_at`, `delivered_at`, `acked_at`, `error`, `attempts`, `idempotency_key`. | Cola de comandos con acuse. |
 | `pc_events` | `id`, `pc_id`, `type`, `actor`, `message`, `created_at` | Auditoría de sesiones, comandos, actualizaciones y fallas. |
 
 `reservation_id` es opcional: una sesión puede nacer de una reserva o de una sesión manual del
 administrador. El estado de la reserva (F17) no se reescribe desde el control de PCs.
 
 ## 3. Protocolo del agente y comandos
+
+### Protocolo del piloto F19 (implementado)
+
+El piloto usa **HTTP/1.1 con JSON** sobre la LAN en el puerto **3100**. El agente inicia la conexión
+**outbound**; el admin nunca abre puertos en la PC del jugador.
+
+- **Auth:** `Authorization: Bearer <token>`; token de **64 hex en minúscula**, del que solo se guarda
+  el hash SHA-256.
+- **Heartbeat (cada 5 s):** `POST /agent/heartbeat` con `agent_id`, `hostname`, `ip`, `state`,
+  `agent_mode`, `version`, `uptime_seconds` y `locked`. La respuesta trae `ok`, `server_time`,
+  `online_timeout_seconds` (15) y los comandos pendientes.
+- **Acuse:** `POST /agent/commands/:id/ack` con `agent_id` y `status` (`acked|failed`), más `detail`
+  o `error` opcionales.
+- **Online:** un agente está online si su último latido tiene **≤ 15 s**.
+- **Allowlist:** `status`, `lock`, `unlock`, `warning`, `reboot`, `ping`.
+- **Reintentos y expiración:** sin acuse en **15 s** se reentrega (máximo **3 intentos**); un comando
+  pendiente expira a los **120 s**. El agente deduplica por `command_id`.
+- **Sin TLS en el piloto:** la LAN es aislada y el puerto 3100 se limita con una regla de firewall
+  acotada al rango `192.168.1.0/24`. TLS interno queda para producción.
+
+**Listener y operación del admin:**
+
+- El admin conserva su API en `127.0.0.1:3001`; el listener de agentes usa `NAC_AGENT_HOST`
+  (default `0.0.0.0`) y `NAC_AGENT_PORT` (default `3100`). `ADMIN_API_PORT` y `ADMIN_DB_PATH` no
+  cambian.
+- Endpoints del agente: `GET /agent/health` (sin auth), `POST /agent/heartbeat` y
+  `POST /agent/commands/:id/ack` (Bearer).
+- Endpoints del admin (loopback): `GET /api/agents`, `POST /api/agents` (registro/rotación; token una
+  sola vez) y `POST /api/agents/:id/commands`.
+- Registro: `npm run agent:register -- --id DarioPC --display-name "DarioPC" --ip 192.168.1.8`; el
+  token se copia una sola vez en `agent/config.json`.
+- Firewall obligatorio en la PC admin por el bind `0.0.0.0`:
+  `New-NetFirewallRule -DisplayName "NAC Agent API 3100" -Direction Inbound -Protocol TCP -LocalPort 3100 -Action Allow -Profile Private -RemoteAddress 192.168.1.0/24`.
+  La PC piloto no necesita regla de entrada y el 3100 nunca se expone a Internet.
 
 ### Transporte y autenticación
 
@@ -177,7 +227,7 @@ Acuse del agente:
 
 | Comando | Dirección | Efecto | Idempotencia |
 |---|---|---|---|
-| `heartbeat` | agente -> servicio | Estado cada 15 s: sesión, timer, hijo/padre, versión, uptime. | No aplica; es telemetría. |
+| `heartbeat` | agente -> servicio | Estado cada 15 s (diseño; el piloto F19 usa 5 s): sesión, timer, hijo/padre, versión, uptime. | No aplica; es telemetría. |
 | `status` | servicio -> agente | Pide estado completo (diagnóstico). | `command_id` único. |
 | `session_start` | servicio -> agente | Crea los hijos VHDX (arranque y datos) desde los padres vigentes, arranca la PC, desbloquea e inicia timer. | Por `session_id`; repetir no reinicia el timer ni crea otro hijo. |
 | `session_end` | servicio -> agente | Cierra la sesión, bloquea, apaga/reinicia para salir del hijo y luego lo descarta. | Por `session_id`; repetir devuelve el mismo resultado. |
@@ -188,6 +238,10 @@ Acuse del agente:
 | `recreate_child` | servicio -> agente | Descarta los hijos actuales y crea nuevos desde los padres vigentes. | Estado final idempotente por `child_ids`. |
 | `reset_system` | servicio -> agente | Restablece la PC al padre local (descarta diferencias y reinicia). | Por `reset_id`. |
 | `update_image` | servicio -> agente | Actualiza el abuelo golden en ventana de mantenimiento: verifica, sella y publica una nueva versión; luego se materializa en cada padre. | Por `abuelo_version`. |
+
+**Implementado en F19:** `heartbeat`, `status`, `lock`, `unlock`, `warning`, `reboot` y `ping`.
+**Solo diseño (dependen del VHDX):** `session_start`, `session_end`, `maintenance`, `recreate_child`,
+`reset_system` y `update_image`.
 
 En las alternativas **UWF** y **Deep Freeze**, los comandos `maintenance`, `reset_system` y
 `update_image` se mapean internamente a thaw/freeze. **La interfaz principal del panel es
@@ -541,13 +595,14 @@ actualizado** para que cada PC materialice su **padre local**.
 |---|---|---|
 | **F18.1 - Documento** | Este diseño + registro en el índice. | El documento cubre arquitectura, protocolo, VHDX elegido, piloto, alternativas y compra. |
 | **F18.2 - Esqueleto del panel** | Pantalla PCs + `GET /api/pcs` de solo lectura. | Build/lint/tests verdes; controles deshabilitados con la nota "Requiere agente en la PC". |
-| **F18.3 - Piloto agente** | Agente Go single binary en la PC spare (Windows 10 Pro), tray con auto-start, conexión outbound al admin LAN:3100. | Heartbeat/status, overlay lock/unlock, avisos 15/5 y reboot verificados. |
+| **F18.3 / F19 - Piloto agente (IMPLEMENTADO — falta verificar en DarioPC)** | Agente Go single binary en la PC spare (Windows 10 Pro), tray con auto-start, conexión outbound al admin LAN:3100. | Heartbeat/status, overlay lock/unlock, avisos 15/5 y reboot implementados; verificación pendiente en DarioPC. |
 | **F18.3b - Piloto VHDX** | Abuelo/padre/hijo en la spare, después de validar el agente. | Anti-cheat (Steam/Epic/Riot), TRIM, boot 30-60 s, hijo borrado/recreado, distribución y rollback. |
 | **F18.4 - 12 PCs** | Abuelo golden + padre local en las 12, agente instalado y operación. | Las 12 reportan heartbeat; una sesión por PC funciona; fallas de red se recuperan. |
 | **F18.5 - Distribución y caché** | Distribución abuelo -> padre + caché de juegos por LAN. | Dos PCs actualizan sin salir a Internet; `abuelo-vN` se distribuye y el padre local se hereda. |
 
-F18.2 es esta entrega. F18.3 (agente) empieza con la PC spare; F18.3b (VHDX) va después de validar
-el agente.
+F18.2 (panel) y F19 (agente piloto) están implementados; falta la prueba en la PC DarioPC. Después,
+el próximo paso es **F18.3b (piloto VHDX)**. En F19 los avisos 15/5 los dispara el operador y
+todavía no hay temporizador de reserva. Ver [`agent/README.md`](../../agent/README.md).
 
 ### 9.1 Piloto 1 PC: plan operativo
 
@@ -573,17 +628,22 @@ el agente.
 3. avisos 15/5
 4. reboot
 
-El VHDX (abuelo/padre/hijo) se suma después de validar el agente.
+El VHDX (abuelo/padre/hijo) se suma después de validar el agente. En F19 estas funciones están
+**implementadas y cubiertas por build/tests** (más `ping`), con la prueba en `DarioPC` pendiente; los
+avisos 15/5 se disparan **desde el panel** en esta fase, sin temporizador de reserva.
 
 **Entradas abiertas del piloto**
 
 - Cuenta local de jugador/auto-login (recomendado).
-- IP/hostname de la spare y IP LAN del admin.
-- Tray vs servicio (tray primero; servicio en producción).
+- IP/hostname de la spare y IP LAN del admin (**resuelto:** `DarioPC` 192.168.1.8, admin
+  192.168.1.6:3100).
+- Tray vs servicio (**tray con auto-start implementado**; servicio en producción).
 - Dos padres vs uno (decisión abierta, §11).
 
-**Criterio de salida del piloto de agente:** heartbeat estable, lock/unlock desde el panel, avisos
-15/5 visibles en la sesión del jugador y reboot confirmado, sin comandos VHDX todavía.
+**Criterio de salida del piloto de agente (a verificar en DarioPC):** heartbeat estable, lock/unlock
+desde el panel, avisos 15/5 visibles en la sesión del jugador y reboot confirmado, sin comandos VHDX
+todavía. El comportamiento está implementado y cubierto por build/tests; la verificación física en la
+PC sigue pendiente.
 
 ## 10. Riesgos
 
@@ -607,6 +667,9 @@ El VHDX (abuelo/padre/hijo) se suma después de validar el agente.
 **Resuelto:** restauración por **VHDX differencing**; **no** hay bloqueo por licencia de Deep
 Freeze ni compra de software de restauración.
 
+**Resuelto (F19):** red del piloto — admin en `192.168.1.6:3100`, piloto `DarioPC` en `192.168.1.8`;
+**tray con auto-start implementado** (el servicio Windows queda para producción).
+
 **Pendiente posterior:** el contenido de los VHDX (Windows/juegos, tamaños) se define más adelante;
 no bloquea el piloto del agente.
 
@@ -618,12 +681,13 @@ no bloquea el piloto del agente.
 | 4 | **Caché de Epic** | Copia local / actualizar padre de juegos / descarga temporal / no cachear | Decidir en F18.5 con el volumen real de juegos. |
 | 5 | **Tolerancia de extensión** | Sin gracia / 5-10 min | Definir política con el mostrador antes del piloto. |
 | 6 | **Piloto: cuenta de jugador** | Cuenta local / auto-login / cuenta de dominio | Cuenta local con auto-login (recomendado) para que el overlay/avisos aparezcan en la sesión correcta. |
-| 7 | **Piloto: red** | IP fija / DHCP reservado | Asignar IP/hostname a la spare y confirmar la IP LAN del admin; puerto `3100` en el firewall. |
-| 8 | **Piloto: tray vs servicio** | Tray app / servicio Windows | Tray con auto-start primero (overlay/avisos); servicio en producción. |
+| 7 | **Piloto: red** | IP fija / DHCP reservado | **Resuelto:** admin 192.168.1.6:3100, `DarioPC` 192.168.1.8; regla de firewall TCP 3100. |
+| 8 | **Piloto: tray vs servicio** | Tray app / servicio Windows | **Resuelto:** tray con auto-start implementado; servicio en producción. |
 
 ## Referencias
 
 - [Plan por fases](../plan-phases.md).
 - [Admin local (F17)](../../admin/README.md).
+- [Agente piloto F19](../../agent/README.md).
 - [Runbook de self-hosting de la PC](../ops/pc-hosting.md).
 - [Backend de reservas](reservations-backend.md).

@@ -14,7 +14,8 @@
     "lint": "eslint",
     "db:setup": "tsx scripts/setup-db.ts",
     "test": "vitest run",
-    "admin": "npm --prefix admin run dev"
+    "admin": "npm --prefix admin run dev",
+    "agent:register": "node scripts/register-agent.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

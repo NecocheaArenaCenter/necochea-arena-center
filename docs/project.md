@@ -46,6 +46,7 @@ no persiste solicitudes ni procesa pagos.
 | `npm run build` | Crear la compilación de producción y verificar tipos durante el build. |
 | `npm run start` | Servir la compilación existente; ejecutar `npm run build` antes. |
 | `npm run db:setup` | Aplicar migraciones y cargar las semillas iniciales de SQLite/libSQL. |
+| `npm run agent:register` | Registrar el agente piloto F19 (`--id`, `--display-name`, `--ip`) e imprimir su token de un solo uso. |
 
 Para desarrollo local, copiar `.env.example` a `.env.local`; `npm run dev` prepara automáticamente
 el archivo SQLite. En producción, configurar `LIBSQL_URL` y `LIBSQL_AUTH_TOKEN` para Turso/libSQL.
@@ -60,6 +61,7 @@ lib/auth/                    Hashes, confirmación y sesiones locales
 lib/mock-db/                 Modelo tipado y fixtures de demostración del dominio NAC
 lib/booking/                 Utilidades puras del flujo de reservas (tamaño de equipo).
 db/migrations/               Esquema SQL de SQLite/libSQL
+agent/                       Agente Go del piloto F19 (tray, auto-start) e instalador
 docs/context/                Mapas por slice y contexto técnico
 docs/project.md              Entrada técnica canónica para agentes
 ```
@@ -102,6 +104,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - [docs/design/database-schema.md](design/database-schema.md) — referencia del esquema, ERD y revisión de diseño de la base.
 - [docs/design/admin-program.md](design/admin-program.md) — diseño del programa de administración (F2), outbox, API y correo.
 - [docs/design/pc-control.md](design/pc-control.md) — entorno de control de las 12 PCs con VHDX elegido y piloto (F18).
+- [agent/README.md](../agent/README.md) — agente piloto F19: compilación, registro, configuración, firewall y comandos.
 - [docs/ops/pc-hosting.md](ops/pc-hosting.md) — runbook de self-hosting en la PC (Opción A).
 
 ## Common Lookups

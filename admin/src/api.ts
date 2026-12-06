@@ -1,4 +1,5 @@
 import type {
+  AgentCommandInput,
   AvailabilityPayload,
   BoxDayDetail,
   BoxInfo,
@@ -19,6 +20,8 @@ import type {
   MessageTemplate,
   Overview,
   PcsPayload,
+  PilotAgent,
+  PilotCommand,
   Platform,
   PlatformInput,
   PricingInput,
@@ -96,6 +99,16 @@ export const fetchReservations = (date: string) =>
 export const fetchReservationsRange = (from: string, to: string) =>
   get<ReservationRow[]>(`/api/reservations?from=${from}&to=${to}`);
 export const fetchPcs = (date: string) => get<PcsPayload>(`/api/pcs?date=${date}`);
+export const fetchAgents = () => get<PilotAgent[]>("/api/agents");
+export const registerAgent = (payload: {
+  id: string;
+  display_name?: string;
+  hostname?: string;
+  ip?: string;
+  force?: boolean;
+}) => post<{ agent: PilotAgent; token: string }>("/api/agents", payload);
+export const sendAgentCommand = (id: string, payload: AgentCommandInput) =>
+  post<PilotCommand>(`/api/agents/${encodeURIComponent(id)}/commands`, payload);
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
 export const fetchBoxDay = (id: string, date: string) =>
   get<BoxDayDetail>(`/api/boxes/${encodeURIComponent(id)}/day?date=${date}`);

@@ -2876,3 +2876,221 @@ button.occ:focus-visible {
   color: var(--amber);
   font-size: 10.5px;
 }
+
+/* F19 pilot agent card (DarioPC) */
+
+.pilot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.pilot-card--offline {
+  border-style: dashed;
+}
+
+.pilot-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pilot-card__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pilot-card__title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.pilot-card__subtitle {
+  color: var(--dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.pilot-card__state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.pilot-card__state--idle {
+  color: var(--green);
+  border-color: rgba(126, 231, 135, 0.3);
+  background: rgba(126, 231, 135, 0.08);
+}
+
+.pilot-card__state--locked {
+  color: var(--blue);
+  border-color: rgba(124, 199, 255, 0.32);
+  background: rgba(124, 199, 255, 0.08);
+}
+
+.pilot-card__state--warning {
+  color: var(--amber);
+  border-color: rgba(246, 199, 106, 0.3);
+  background: rgba(246, 199, 106, 0.08);
+}
+
+.pilot-card__state--rebooting {
+  color: var(--accent);
+  border-color: rgba(197, 244, 103, 0.35);
+  background: rgba(197, 244, 103, 0.1);
+}
+
+.pilot-card__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 1100px) {
+  .pilot-card__body {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+  }
+}
+
+.pilot-card__main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pilot-card__meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.pilot-card__meta > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pilot-card__meta dt {
+  color: var(--dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.pilot-card__meta dd {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pilot-card__last-command {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pilot-card__error {
+  color: var(--red);
+}
+
+.pilot-card__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.pilot-card__actions .button,
+.pilot-card__form .button {
+  min-height: 44px;
+}
+
+.pilot-card__note {
+  margin: 0;
+  color: var(--amber);
+  font-size: 10.5px;
+}
+
+.pilot-card__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+}
+
+.pilot-card__label {
+  color: var(--dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.pilot-card__feedback {
+  min-height: 18px;
+  margin: 0;
+  color: var(--green);
+  font-size: 12px;
+}
+
+.pilot-card__feedback--error {
+  color: var(--red);
+}
+
+.pilot-card__register {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 0;
+}
+
+.pilot-card__register p {
+  margin: 0;
+}
+
+.pilot-card__command {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .pilot-card {
+    padding: 12px;
+  }
+
+  .pilot-card__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

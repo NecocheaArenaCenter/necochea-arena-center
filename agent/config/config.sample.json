@@ -1,0 +1,8 @@
+{
+  "agent_id": "DarioPC",
+  "display_name": "DarioPC",
+  "admin_url": "http://192.168.1.6:3100",
+  "token": "0000000000000000000000000000000000000000000000000000000000000000",
+  "heartbeat_seconds": 5,
+  "log_file": "C:\\NAC\\agent\\agent.log"
+}

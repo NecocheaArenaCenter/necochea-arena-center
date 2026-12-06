@@ -64,7 +64,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
 | `/api/boxes/:id/day?date=YYYY-MM-DD` | Detalle de una PC en la fecha: estado y reservas con organizador, jugadores, estado y pago |
-| `/api/pcs?date=YYYY-MM-DD` | 12 boxes con estado, sesión actual, próximas reservas, agente (no configurado/offline) y controles deshabilitados. Solo lectura. |
+| `/api/pcs?date=YYYY-MM-DD` | 12 boxes con estado, sesión actual, próximas reservas y el bloque `pilot` (agente DarioPC: registrado/en línea, últimos comandos y controles). Los 12 boxes siguen siendo demo y de solo lectura. |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
 | `/api/pricing` | Tarifas por cantidad de jugadores (`pricing_tiers`, solo lectura) |
 | `/api/profiles` | Perfiles con rol, correo, favoritos, flag demo y `must_change_password` (incluye PII: es local) |
@@ -169,24 +169,113 @@ Transiciones permitidas: `pending_payment -> reserved | cancelled` (aprobar pago
 
 ## Entorno de PCs (F18)
 
-El entorno de las 12 PCs está **preparado a nivel de diseño y panel**, pero **todavía no hay PCs ni
-agentes**. La pantalla **PCs** muestra los 12 boxes agrupados A/B con:
+El entorno de las 12 PCs gaming está **preparado a nivel de diseño y panel**, pero **todavía no hay
+12 PCs ni 12 agentes**. La pantalla **PCs** muestra los 12 boxes agrupados A/B con:
 
 - estado de la agenda (libre, en uso, mantenimiento) y un chip de agente **No configurado/offline**;
 - la sesión actual si una reserva de hoy está dentro de su franja;
 - las próximas reservas de cada PC;
 - los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, modo mantenimiento, recrear hijo,
   restablecer sistema, actualizar imagen) **deshabilitados** con la nota **"Requiere agente en la PC"**.
-- **Piloto:** PC spare con **Windows 10 Pro**; agente **Go single binary** (tray con auto-start) en
-  preparación, conexión outbound al admin en la LAN por el puerto **3100**. Todavía no hay comandos
-  ni VHDX implementados.
+- **Piloto:** PC spare con **Windows 10 Pro**; agente **Go single binary** (tray con auto-start)
+  **implementado en F19** (código, build y tests), conexión outbound al admin en la LAN por el
+  puerto **3100**. La instalación del agente en DarioPC es el paso operativo pendiente; VHDX queda
+  para una fase posterior.
 
-`GET /api/pcs` es **de solo lectura**. No existe ningún endpoint de escritura hacia un agente, ni
-llamadas a `DFC.EXE`/`uwfmgr`, ni cambios de hardware. El diseño completo, la decisión de restauración (VHDX con differencing elegido) y el checklist de compra están en
+Los 12 boxes demo de `GET /api/pcs` siguen siendo **de solo lectura** (sin escrituras de reservas ni
+cambios de hardware). Desde F19 la tarjeta **Pilot** sí puede enviar comandos a DarioPC, pero solo
+cuando el agente está **en línea** (`pilot.controls.enabled`): estado, bloqueo/desbloqueo, aviso,
+ping y reinicio. Sigue sin haber llamadas a `DFC.EXE`/`uwfmgr` ni VHDX. El diseño completo, la
+decisión de restauración (VHDX con differencing elegido) y el checklist de compra están en
 [`docs/design/pc-control.md`](../docs/design/pc-control.md).
 
 Los 12 boxes actuales son de demostración hasta que lleguen las PCs reales; el piloto se hace
 primero en **1 PC** y después se despliega en las 12.
+
+## Agente piloto F19 / control LAN
+
+El piloto ya tiene registro de agente y una cola de comandos persistente en SQLite. La API del
+panel sigue siendo local: el admin escucha en `127.0.0.1:3001` (loopback) y **no** se expone a la
+red. Para las PCs gaming se levanta un segundo listener, exclusivo del protocolo de agentes, en
+`0.0.0.0:3100`.
+
+| Variable | Default | Uso |
+|---|---|---|
+| `ADMIN_API_PORT` | `3001` | API local del panel (sin cambios) |
+| `ADMIN_DB_PATH` | `../data/nac.db` | Base SQLite compartida (sin cambios) |
+| `NAC_AGENT_HOST` | `0.0.0.0` | Bind del listener de agentes |
+| `NAC_AGENT_PORT` | `3100` | Puerto del listener de agentes |
+
+`npm run admin` (o `npm run dev:api` dentro de `admin/`) inicia **ambos** listeners. El de agentes
+solo expone las rutas `/agent/*`; no da acceso a la API de administración.
+
+La API loopback rechaza `Host` que no sean de loopback (`127.0.0.1`, `localhost`, `::1`) y exige
+`Content-Type: application/json` en los POST (guardia CSRF/DNS-rebinding). El proxy de Vite
+(`127.0.0.1:5173`) y la UI que envía JSON siguen funcionando sin cambios.
+
+### Endpoints LAN para agentes
+
+| Método | Ruta | Auth | Uso |
+|---|---|---|---|
+| `GET` | `/agent/health` | ninguna | Health check (`service: nac-agent-api`) |
+| `POST` | `/agent/heartbeat` | `Bearer <token>` | Estado de la PC y entrega de comandos |
+| `POST` | `/agent/commands/:id/ack` | `Bearer <token>` | Acuse `acked` o `failed` |
+
+- El token es de 64 caracteres hexadecimales. La base guarda solo su hash SHA-256
+  (`pc_agents.token_hash`), nunca el token en claro.
+- El agente late cada **5 s**. `online` = último latido hace **≤ 15 s**.
+- Ciclo de un comando: `pending -> sent -> acked | failed`. Cada heartbeat entrega hasta 10
+  comandos y reintenta los `sent` sin acuse.
+- Allowlist de comandos: `status`, `lock`, `unlock`, `warning` (payload exacto
+  `{"text":"...","seconds":15}`, texto 1-200 y segundos 1-120), `reboot`, `ping`.
+- Límites: timeout de acuse **15 s**, **3 intentos** máximo, TTL de **120 s** para comandos
+  pendientes y 20 comandos en vuelo por PC. Sin acuse dentro de esos plazos quedan `failed`
+  (`delivery_timeout` o `expired`).
+
+### Endpoints locales del panel
+
+| Método | Ruta | Uso |
+|---|---|---|
+| `GET` | `/api/agents` | Lista agentes (sin `token_hash`, con `online` y `pending_commands`) |
+| `POST` | `/api/agents` | Registra una PC; `force: true` rota el token de una ya existente |
+| `POST` | `/api/agents/:id/commands` | Encola un comando para la PC |
+| `GET` | `/api/pcs` | 12 boxes demo (solo lectura) + bloque `pilot` de DarioPC |
+
+El token se muestra **una sola vez** al registrar. Guardalo en `agent/config.json`; no se puede
+recuperar desde la base.
+
+### Registrar y conectar la PC piloto
+
+En la PC de administración, desde la raíz del repo:
+
+```powershell
+npm run agent:register -- --id DarioPC --display-name "DarioPC" --ip 192.168.1.8
+```
+
+El comando imprime el token y un esqueleto de `agent/config.json`. Copialo a la PC piloto junto
+con `nac-agent.exe` y seguí los pasos de instalación de [`agent/README.md`](../agent/README.md)
+(compilar con Go, `install.ps1`, auto-start en `HKCU\...\Run`).
+
+### Firewall
+
+El listener es `0.0.0.0:3100`, así que el firewall de la PC de administración **debe** permitir
+entrada TCP 3100 desde la LAN. En PowerShell (como administrador):
+
+```powershell
+New-NetFirewallRule -DisplayName "NAC Agent API 3100" -Direction Inbound -Protocol TCP -LocalPort 3100 -Action Allow -Profile Private -RemoteAddress 192.168.1.0/24
+```
+
+- **DarioPC no necesita ninguna regla de entrada:** el agente solo abre conexiones salientes.
+- No abrir el 3100 a Internet. La LAN del local es la única red permitida.
+
+### Tests
+
+- `tests/f19.test.ts`: hashing/verificación del token, registro, heartbeats y límite de 15 s,
+  cola/reintentos/timeouts, acuses y el listener HTTP con Bearer.
+- `tests/f19-ui.test.ts`: cableado de la tarjeta Pilot en el panel.
+- Comandos habituales: `npm test`, `npm run lint`, `npm run build`, `npm --prefix admin run build`;
+  para el agente Go, `cd agent && go vet ./... && go test ./... && go build ...` (ver
+  `agent/README.md`).
 
 ## Tests / verificación
 
@@ -217,11 +306,14 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
   El badge **Admin** queda solo en la fila del dueño. **Resetear contraseña** genera una temporal
   que se muestra una única vez (copiar + aviso) y obliga al usuario a cambiarla al ingresar. Si un POST
   devuelve 404 porque el admin corriendo es viejo, el mensaje pide reiniciarlo.
-- **PCs:** esqueleto de control (F18): 12 boxes, sesión actual, próximas reservas, agente no configurado y controles deshabilitados. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
+- **PCs:** 12 boxes demo (solo lectura) con sesión actual y próximas reservas, más la tarjeta **Pilot** de DarioPC (registrado/en línea, últimos comandos y acciones) que envía comandos cuando el agente está online. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
 ## Límites
 
-- Sin autenticación: es una herramienta local. El bind es `127.0.0.1`; no exponerla.
+- Sin autenticación: la API del panel sigue sin login y escucha solo en loopback
+  (`127.0.0.1:3001`); no exponerla a la red. El listener separado de agentes (`0.0.0.0:3100`) es
+  **solo LAN**, usa un token por PC y debe quedar acotado por firewall a `192.168.1.0/24`; nunca
+  exponerlo a Internet.
 - Hacer backup de la base antes de operar (Option A: es la base real del sitio en esta PC).
 - No modificar `app/`, `lib/`, `db/` ni `scripts/` desde este shell.
 - El admin no habla con Turso, Vercel ni MercadoPago; las escrituras son SQLite local.

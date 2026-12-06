@@ -157,6 +157,57 @@ export interface PcInfo {
   controls: PcControls;
 }
 
+export type PilotAgentState = "idle" | "locked" | "warning" | "rebooting";
+export type PcCommandType = "status" | "lock" | "unlock" | "warning" | "ping" | "reboot";
+export type PcCommandStatus = "pending" | "sent" | "acked" | "failed";
+
+export interface PilotCommand {
+  id: string;
+  type: PcCommandType;
+  status: PcCommandStatus;
+  payload: Record<string, unknown>;
+  issued_at: string;
+  delivered_at: string | null;
+  acked_at: string | null;
+  attempts: number;
+  error: string | null;
+}
+
+export interface PilotControls {
+  enabled: boolean;
+  note: string;
+  actions: PcControlAction[];
+}
+
+/** Pilot agent attached to the spare PC (`pilot` key of GET /api/pcs). */
+export interface PilotAgent {
+  agent_id: string;
+  registered: boolean;
+  online: boolean;
+  display_name: string | null;
+  hostname: string | null;
+  ip: string | null;
+  state: PilotAgentState | null;
+  locked: boolean;
+  agent_mode: "tray" | "service" | null;
+  version: string | null;
+  uptime_seconds: number | null;
+  last_seen: string | null;
+  last_seen_age_seconds: number | null;
+  pending_commands: number;
+  commands: PilotCommand[];
+  controls: PilotControls;
+  note: string;
+}
+
+export type PcPilot = PilotAgent;
+
+export interface AgentCommandInput {
+  type: PcCommandType;
+  payload?: Record<string, unknown>;
+  idempotency_key?: string;
+}
+
 export interface PcsPayload {
   date: string;
   now: string;
@@ -164,6 +215,7 @@ export interface PcsPayload {
   note: string;
   agent: { mode: "not_configured" | "connected"; note: string };
   boxes: PcInfo[];
+  pilot: PcPilot;
 }
 export interface OverviewKpis {
   reservations: number;

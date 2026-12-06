@@ -1,8 +1,10 @@
 // NAC Admin API - local helper for data/nac.db (reads + local writes).
 // Option A: the Next.js site and this admin run on the same PC and share the
 // same SQLite file. Writes use BEGIN IMMEDIATE and commit before responding so
-// the public calendar sees them immediately. Binds to 127.0.0.1 only; never
-// expose this server on a network.
+// the public calendar sees them immediately. The admin API stays bound to
+// 127.0.0.1. F19 adds a separate LAN listener on 0.0.0.0:3100 for the pilot
+// agent (it is the only network surface the gaming PC can reach); never expose
+// the loopback admin API on a network.
 import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
@@ -15,13 +17,17 @@ import {
   CONTIGUITY_WARNING,
 } from "../lib/reservations/allocation.mjs";
 import { generateReservationMessages } from "../lib/messages/generation.mjs";
+import { AgentError, createAgentService } from "./agents.mjs";
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
-const ADMIN_API_VERSION = "f18";
+const ADMIN_API_VERSION = "f19";
+const AGENT_HOST = process.env.NAC_AGENT_HOST ?? "0.0.0.0";
+const AGENT_PORT = Number(process.env.NAC_AGENT_PORT ?? 3100);
+const MAX_AGENT_BODY_BYTES = 16 * 1024;
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -55,6 +61,8 @@ function one(sql, ...params) {
 function run(sql, ...params) {
   return getDb().prepare(sql).run(...params);
 }
+
+const agentService = createAgentService({ all, one, run, getDb });
 
 function todayISO() {
   const now = new Date();
@@ -397,9 +405,9 @@ function sessionSummary(row) {
   };
 }
 
-// F18 read-only skeleton: no agent registry exists yet, so every PC reports
-// "not_configured" while the schedule (reservations) drives the visible state.
-// The controls are deliberately disabled until the agent is installed.
+// F18 read-only skeleton: the 12 boxes stay schedule-driven demo rows and the
+// visible controls remain disabled. F19 adds the pilot agent snapshot on the
+// `pilot` field instead of changing the box payload.
 function pcsOverview(date = todayISO(), now = new Date()) {
   const boxes = all(`SELECT id, side, number FROM pc_boxes ORDER BY side, number`);
   const dayRows = reservationRows(date).filter((row) => row.status !== "cancelled");
@@ -427,6 +435,7 @@ function pcsOverview(date = todayISO(), now = new Date()) {
       mode: "not_configured",
       note: PC_AGENT_NOTE,
     },
+    pilot: agentService.pilotSnapshot(now),
     boxes: boxes.map((box) => {
       const day = dayRows.filter((row) => row.boxes.includes(box.id));
       const maintenanceWindows = maintenance
@@ -2934,7 +2943,7 @@ function sendJson(response, statusCode, payload, extraHeaders = {}) {
   response.end(body);
 }
 
-function readJsonBody(request) {
+function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -2947,9 +2956,8 @@ function readJsonBody(request) {
 
     request.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         finish(reject, new HttpError(413, "El cuerpo de la solicitud es demasiado grande."));
-        request.destroy();
         return;
       }
       chunks.push(chunk);
@@ -2976,6 +2984,10 @@ function readJsonBody(request) {
 }
 
 function handleGet(url, response) {
+  if (url.pathname === "/api/agents") {
+    sendJson(response, 200, agentService.listAgents(new Date()));
+    return;
+  }
   if (url.pathname === "/api/overview") {
     const date = url.searchParams.get("date") ?? todayISO();
     if (!isDate(date)) {
@@ -3157,6 +3169,27 @@ async function handlePost(request, url, response) {
   const body = await readJsonBody(request);
   const pathname = url.pathname;
 
+  if (pathname === "/api/agents") {
+    const result = agentService.registerAgentRecord(body);
+    sendJson(response, body.force === true ? 200 : 201, result);
+    return;
+  }
+
+  const agentCommandsMatch = /^\/api\/agents\/([^/]+)\/commands$/.exec(pathname);
+  if (agentCommandsMatch) {
+    const result = agentService.enqueueCommand(
+      routeId(agentCommandsMatch[1]),
+      body,
+      new Date()
+    );
+    if (result && result.replayed === true) {
+      sendJson(response, 200, result.command);
+    } else {
+      sendJson(response, 201, result);
+    }
+    return;
+  }
+
   if (pathname === "/api/users") {
     sendJson(response, 201, createUserRecord(body));
     return;
@@ -3296,7 +3329,46 @@ async function handlePost(request, url, response) {
   fail(404, `Ruta desconocida: ${pathname}`);
 }
 
+function isLoopbackHostHeader(value) {
+  if (typeof value !== "string") return false;
+  const host = value.trim().toLowerCase();
+  if (host.length === 0) return false;
+  if (host.startsWith("[")) {
+    const end = host.indexOf("]");
+    if (end === -1) return false;
+    if (host.slice(1, end) !== "::1") return false;
+    const rest = host.slice(end + 1);
+    return rest.length === 0 || /^:\d+$/.test(rest);
+  }
+  if (host === "::1") return true;
+  let name = host;
+  const colon = host.lastIndexOf(":");
+  if (colon !== -1) {
+    if (host.indexOf(":") !== colon) return false;
+    const port = host.slice(colon + 1);
+    if (!/^\d+$/.test(port)) return false;
+    name = host.slice(0, colon);
+  }
+  return name === "127.0.0.1" || name === "localhost";
+}
+
+function isJsonContentType(value) {
+  if (typeof value !== "string") return false;
+  return /^application\/json\s*(?:;\s*charset\s*=\s*[^;]+)?$/i.test(value.trim());
+}
+
 async function handleRequest(request, response) {
+  if (!isLoopbackHostHeader(request.headers.host)) {
+    sendJson(response, 403, { error: "Host no permitido.", code: "forbidden_host" });
+    return;
+  }
+  if (request.method === "POST" && !isJsonContentType(request.headers["content-type"])) {
+    sendJson(response, 415, {
+      error: "Content-Type debe ser application/json.",
+      code: "unsupported_media_type",
+    });
+    return;
+  }
   const url = new URL(request.url ?? "/", `http://${HOST}:${PORT}`);
   if (request.method === "GET") {
     handleGet(url, response);
@@ -3309,27 +3381,213 @@ async function handleRequest(request, response) {
   sendJson(response, 405, { error: "Método no permitido; se aceptan GET y POST." }, { Allow: "GET, POST" });
 }
 
-const server = createServer((request, response) => {
-  handleRequest(request, response).catch((error) => {
-    if (response.headersSent) {
-      response.destroy();
+function bearerToken(request) {
+  const header = request.headers.authorization;
+  if (typeof header !== "string") return "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match ? match[1].trim() : "";
+}
+
+function sendMethodNotAllowed(response, allow) {
+  sendJson(
+    response,
+    405,
+    { error: "Método no permitido.", code: "method_not_allowed" },
+    { Allow: allow }
+  );
+}
+
+function sendAgentError(response, error) {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  if (error instanceof AgentError) {
+    sendJson(response, error.status, {
+      error: error.message,
+      code: error.code,
+      ...(error.fields ? { fields: error.fields } : {}),
+    });
+    return;
+  }
+  if (error instanceof HttpError) {
+    sendJson(response, error.status, {
+      error: error.message,
+      code: error.status === 413 ? "payload_too_large" : "invalid_body",
+      ...(error.fields ? { fields: error.fields } : {}),
+    });
+    return;
+  }
+  if (sqliteKind(error) === "busy") {
+    sendJson(response, 503, {
+      error: "La base está ocupada; reintentá en unos segundos.",
+      code: "database_busy",
+    });
+    return;
+  }
+  console.error(error);
+  sendJson(response, 500, { error: "Error interno del servidor.", code: "internal" });
+}
+
+async function handleAgentRequest(request, response) {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const pathname = url.pathname;
+
+  if (pathname === "/agent/health") {
+    if (request.method !== "GET") {
+      sendMethodNotAllowed(response, "GET");
       return;
     }
-    if (error instanceof HttpError) {
-      sendJson(response, error.status, {
-        error: error.message,
-        ...(error.fields ? { fields: error.fields } : {}),
-      });
+    sendJson(response, 200, {
+      ok: true,
+      service: "nac-agent-api",
+      version: ADMIN_API_VERSION,
+      server_time: new Date().toISOString(),
+    });
+    return;
+  }
+
+  if (pathname === "/agent/heartbeat") {
+    if (request.method !== "POST") {
+      sendMethodNotAllowed(response, "POST");
       return;
     }
-    if (sqliteKind(error) === "busy") {
-      sendJson(response, 503, { error: "La base está ocupada; reintentá en unos segundos." });
+    const token = bearerToken(request);
+    const body = await readJsonBody(request, MAX_AGENT_BODY_BYTES);
+    const result = agentService.recordHeartbeat(
+      token,
+      body,
+      { remoteAddress: request.socket.remoteAddress },
+      new Date()
+    );
+    sendJson(response, 200, result);
+    return;
+  }
+
+  const ackMatch = /^\/agent\/commands\/([^/]+)\/ack$/.exec(pathname);
+  if (ackMatch) {
+    if (request.method !== "POST") {
+      sendMethodNotAllowed(response, "POST");
       return;
     }
-    console.error(error);
-    sendJson(response, 500, { error: errorMessage(error) });
+    const token = bearerToken(request);
+    const body = await readJsonBody(request, MAX_AGENT_BODY_BYTES);
+    const result = agentService.ackCommand(
+      routeId(ackMatch[1]),
+      token,
+      body,
+      new Date()
+    );
+    sendJson(response, 200, result);
+    return;
+  }
+
+  sendJson(response, 404, { error: "Ruta desconocida.", code: "unknown_route" });
+}
+
+let agentServer = null;
+
+function startAgentServer({ host = AGENT_HOST, port = AGENT_PORT } = {}) {
+  if (agentServer) return agentServer;
+  agentServer = createServer((request, response) => {
+    handleAgentRequest(request, response).catch((error) => sendAgentError(response, error));
   });
-});
+  agentServer.on("error", (error) => {
+    console.error("NAC agent API error:", errorMessage(error));
+  });
+  agentServer.listen(port, host, () => {
+    const address = agentServer?.address();
+    const actualPort = address && typeof address === "object" ? address.port : port;
+    console.log(`NAC agent API en http://${host}:${actualPort} (LAN)`);
+  });
+  return agentServer;
+}
+
+function stopAgentServer() {
+  return new Promise((resolve) => {
+    const current = agentServer;
+    if (!current) {
+      resolve();
+      return;
+    }
+    agentServer = null;
+    try {
+      current.close(() => resolve());
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function createAdminServer() {
+  return createServer((request, response) => {
+    handleRequest(request, response).catch((error) => {
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
+      if (error instanceof HttpError) {
+        sendJson(response, error.status, {
+          error: error.message,
+          ...(error.fields ? { fields: error.fields } : {}),
+        });
+        return;
+      }
+      if (error instanceof AgentError) {
+        sendJson(response, error.status, {
+          error: error.message,
+          code: error.code,
+          ...(error.fields ? { fields: error.fields } : {}),
+        });
+        return;
+      }
+      if (sqliteKind(error) === "busy") {
+        sendJson(response, 503, { error: "La base está ocupada; reintentá en unos segundos." });
+        return;
+      }
+      console.error(error);
+      sendJson(response, 500, { error: errorMessage(error) });
+    });
+  });
+}
+
+let adminServer = null;
+let adminServerStarting = false;
+
+function startAdminServer({ host = HOST, port = PORT } = {}) {
+  if (adminServerStarting) return adminServer;
+  if (adminServer?.listening) return adminServer;
+  adminServerStarting = true;
+  if (!adminServer) adminServer = createAdminServer();
+  adminServer.once("error", () => {
+    adminServerStarting = false;
+  });
+  adminServer.listen(port, host, () => {
+    adminServerStarting = false;
+    const address = adminServer?.address();
+    const actualPort = address && typeof address === "object" ? address.port : port;
+    console.log(`NAC admin API (lecturas + escrituras locales) en http://${host}:${actualPort}`);
+    console.log(`Base: ${DB_PATH}`);
+    console.log("WAL activo · busy_timeout 5000 ms · escrituras con BEGIN IMMEDIATE");
+  });
+  return adminServer;
+}
+
+function stopAdminServer() {
+  return new Promise((resolve) => {
+    adminServerStarting = false;
+    const current = adminServer;
+    if (!current || !current.listening) {
+      resolve();
+      return;
+    }
+    try {
+      current.close(() => resolve());
+    } catch {
+      resolve();
+    }
+  });
+}
 
 function closeAdminDb() {
   try {
@@ -3341,21 +3599,47 @@ function closeAdminDb() {
   dbError = null;
 }
 
-// When imported by tests we only expose the helpers. The HTTP listener and signal
-// handlers run for direct execution (`node server.mjs`) only.
+// When imported by tests we only expose the helpers. The HTTP listeners and
+// signal handlers run for direct execution (`node server.mjs`) only. The LAN
+// agent listener is the single network surface; the admin API stays loopback.
 if (!process.env.VITEST) {
-  server.listen(PORT, HOST, () => {
-    console.log(`NAC admin API (lecturas + escrituras locales) en http://${HOST}:${PORT}`);
-    console.log(`Base: ${DB_PATH}`);
-    console.log("WAL activo · busy_timeout 5000 ms · escrituras con BEGIN IMMEDIATE");
-  });
+  startAgentServer();
+  startAdminServer();
 
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
-      closeAdminDb();
-      server.close(() => process.exit(0));
+      stopAgentServer()
+        .then(() => stopAdminServer())
+        .finally(() => {
+          closeAdminDb();
+          process.exit(0);
+        });
     });
   }
+}
+
+function listAgents(now = new Date()) {
+  return agentService.listAgents(now);
+}
+
+function registerAgentRecord(body) {
+  return agentService.registerAgentRecord(body);
+}
+
+function enqueueAgentCommand(agentId, body, now = new Date()) {
+  return agentService.enqueueCommand(agentId, body, now);
+}
+
+function recordAgentHeartbeat(token, body, meta = {}, now = new Date()) {
+  return agentService.recordHeartbeat(token, body, meta, now);
+}
+
+function ackAgentCommand(commandId, token, body, now = new Date()) {
+  return agentService.ackCommand(commandId, token, body, now);
+}
+
+function pilotSnapshot(now = new Date()) {
+  return agentService.pilotSnapshot(now);
 }
 
 export {
@@ -3401,4 +3685,17 @@ export {
   reservationRowsRange,
   closeAdminDb,
   HttpError,
+  AgentError,
+  listAgents,
+  registerAgentRecord,
+  enqueueAgentCommand,
+  recordAgentHeartbeat,
+  ackAgentCommand,
+  pilotSnapshot,
+  startAgentServer,
+  stopAgentServer,
+  startAdminServer,
+  stopAdminServer,
+  isLoopbackHostHeader,
+  isJsonContentType,
 };

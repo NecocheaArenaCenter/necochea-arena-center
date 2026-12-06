@@ -70,6 +70,9 @@ Enterprise, checklist de compra y caché de juegos) está en
 [docs/design/pc-control.md](docs/design/pc-control.md). No se ejecutan comandos de hardware en esta
 fase.
 
+El piloto se hace primero en una PC spare con Windows 10 Pro usando un agente Go (tray) en
+preparación; las 12 PCs se compran después.
+
 ## Producción en Vercel
 
 Vercel no conserva archivos SQLite locales entre ejecuciones. Para producción, crear una base Turso

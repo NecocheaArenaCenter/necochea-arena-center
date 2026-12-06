@@ -203,6 +203,16 @@ describe("F18 panel skeleton wiring", () => {
     expect(doc).toContain("# Control de las 12 PCs");
     expect(doc).toContain("## 5. Restauración: VHDX differencing elegido");
     expect(doc).toContain("VHDX differencing (ELEGIDA)");
+    expect(doc).toContain("Modelo de tres niveles: abuelo -> padre -> hijo");
+    expect(doc).toContain("Abuelo (PC de administración)");
+    expect(doc).toContain("Padre (por PC gaming)");
+    expect(doc).toContain("Hijo (por sesión)");
+    expect(doc).toContain("Windows 10 Pro");
+    expect(doc).toContain("Go single binary");
+    expect(doc).toContain("tray app con auto-start");
+    expect(doc).toContain("3100");
+    expect(doc).toContain("Funciones del piloto (sin VHDX primero)");
+    expect(doc).toContain("auto-login");
     expect(doc).toContain("UWF");
     expect(doc).toContain("Deep Freeze Enterprise");
     expect(doc).toContain("Dos padres recomendados");

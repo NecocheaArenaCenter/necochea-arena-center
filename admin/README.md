@@ -177,6 +177,9 @@ agentes**. La pantalla **PCs** muestra los 12 boxes agrupados A/B con:
 - las próximas reservas de cada PC;
 - los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, modo mantenimiento, recrear hijo,
   restablecer sistema, actualizar imagen) **deshabilitados** con la nota **"Requiere agente en la PC"**.
+- **Piloto:** PC spare con **Windows 10 Pro**; agente **Go single binary** (tray con auto-start) en
+  preparación, conexión outbound al admin en la LAN por el puerto **3100**. Todavía no hay comandos
+  ni VHDX implementados.
 
 `GET /api/pcs` es **de solo lectura**. No existe ningún endpoint de escritura hacia un agente, ni
 llamadas a `DFC.EXE`/`uwfmgr`, ni cambios de hardware. El diseño completo, la decisión de restauración (VHDX con differencing elegido) y el checklist de compra están en

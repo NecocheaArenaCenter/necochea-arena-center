@@ -18,6 +18,7 @@ import type {
   HealthPayload,
   MessageTemplate,
   Overview,
+  PcsPayload,
   Platform,
   PlatformInput,
   PricingInput,
@@ -94,6 +95,7 @@ export const fetchReservations = (date: string) =>
   get<ReservationRow[]>(`/api/reservations?date=${date}`);
 export const fetchReservationsRange = (from: string, to: string) =>
   get<ReservationRow[]>(`/api/reservations?from=${from}&to=${to}`);
+export const fetchPcs = (date: string) => get<PcsPayload>(`/api/pcs?date=${date}`);
 export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${date}`);
 export const fetchBoxDay = (id: string, date: string) =>
   get<BoxDayDetail>(`/api/boxes/${encodeURIComponent(id)}/day?date=${date}`);

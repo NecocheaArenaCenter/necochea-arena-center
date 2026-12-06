@@ -21,7 +21,7 @@ const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
 const DB_PATH = process.env.ADMIN_DB_PATH ?? fileURLToPath(new URL("../data/nac.db", import.meta.url));
 const MAX_PLAYERS = 6;
 const MAX_BODY_BYTES = 64 * 1024;
-const ADMIN_API_VERSION = "f17";
+const ADMIN_API_VERSION = "f18";
 const DB_PRAGMAS = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;";
 
 let db = null;
@@ -349,6 +349,128 @@ function boxDayDetail(boxId, date) {
   };
 }
 
+const PC_AGENT_NOTE =
+  "Agente no configurado: la PC todavía no está conectada al panel.";
+const PC_CONTROL_NOTE = "Requiere agente en la PC";
+const PC_CONTROL_ACTIONS = [
+  { id: "lock", label: "Bloquear" },
+  { id: "unlock", label: "Desbloquear" },
+  { id: "session_start", label: "Iniciar sesión" },
+  { id: "session_end", label: "Finalizar sesión" },
+  { id: "reboot", label: "Reiniciar" },
+  { id: "thaw", label: "Descongelar" },
+  { id: "freeze", label: "Congelar" },
+  { id: "update", label: "Actualizar" },
+  { id: "maintenance", label: "Mantenimiento" },
+];
+
+function addDaysISO(date, days) {
+  const [year, month, day] = date.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+}
+
+function localDateISO(now) {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+function nowMinuteKey(now) {
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes());
+}
+
+function isWithinWindow(row, moment) {
+  const start = dateTimeKey(row.date, row.start_time);
+  const end = dateTimeKey(row.end_date || row.date, row.end_time);
+  return start <= moment && moment < end;
+}
+
+function sessionSummary(row) {
+  return {
+    reservation_id: row.id,
+    date: row.date,
+    end_date: row.end_date,
+    start_time: row.start_time,
+    end_time: row.end_time,
+    status: row.status,
+    payment_status: row.payment_status,
+    organizer: row.organizer,
+  };
+}
+
+// F18 read-only skeleton: no agent registry exists yet, so every PC reports
+// "not_configured" while the schedule (reservations) drives the visible state.
+// The controls are deliberately disabled until the agent is installed.
+function pcsOverview(date = todayISO(), now = new Date()) {
+  const boxes = all(`SELECT id, side, number FROM pc_boxes ORDER BY side, number`);
+  const dayRows = reservationRows(date).filter((row) => row.status !== "cancelled");
+  const upcoming = reservationRowsRange(date, addDaysISO(date, 30)).filter(
+    (row) => row.status !== "cancelled"
+  );
+  const maintenance = all(
+    `SELECT mb.box_id, bm.start_time, bm.end_time
+       FROM maintenance_boxes mb
+       JOIN box_maintenance bm ON bm.id = mb.maintenance_id
+      WHERE bm.date = ?`,
+    date
+  );
+  const moment = nowMinuteKey(now);
+  const isToday = localDateISO(now) === date;
+
+  return {
+    date,
+    now: now.toISOString(),
+    source: "demo",
+    note:
+      "Los 12 boxes son de demostración hasta que lleguen las PCs reales. " +
+      "El entorno está preparado; los agentes se instalan en el piloto.",
+    agent: {
+      mode: "not_configured",
+      note: PC_AGENT_NOTE,
+    },
+    boxes: boxes.map((box) => {
+      const day = dayRows.filter((row) => row.boxes.includes(box.id));
+      const maintenanceWindows = maintenance
+        .filter((row) => row.box_id === box.id)
+        .map((row) => ({ start_time: row.start_time, end_time: row.end_time }));
+      const current = isToday
+        ? day.find((row) => isWithinWindow(row, moment)) ?? null
+        : null;
+      const next = upcoming
+        .filter((row) => row.boxes.includes(box.id))
+        .filter((row) => (isToday ? dateTimeKey(row.date, row.start_time) > moment : true))
+        .slice(0, 3)
+        .map(sessionSummary);
+      const scheduleState =
+        maintenanceWindows.length > 0
+          ? "maintenance"
+          : current || day.some((row) => row.status === "occupied")
+            ? "in_use"
+            : "free";
+      return {
+        id: box.id,
+        side: box.side,
+        number: box.number,
+        state: scheduleState,
+        schedule_state: scheduleState,
+        agent: {
+          status: "not_configured",
+          online: false,
+          last_seen: null,
+          note: PC_AGENT_NOTE,
+        },
+        current_session: current ? sessionSummary(current) : null,
+        next_reservations: next,
+        maintenance: maintenanceWindows,
+        controls: {
+          enabled: false,
+          requires_agent: true,
+          note: PC_CONTROL_NOTE,
+          actions: PC_CONTROL_ACTIONS,
+        },
+      };
+    }),
+  };
+}
 function overview(date) {
   const reservations = reservationRows(date);
   const boxes = boxRows(date);
@@ -2863,7 +2985,15 @@ function handleGet(url, response) {
     sendJson(response, 200, overview(date));
     return;
   }
-  if (url.pathname === "/api/closures") {
+  if (url.pathname === "/api/pcs") {
+    const date = url.searchParams.get("date") ?? todayISO();
+    if (!isDate(date)) {
+      sendJson(response, 400, { error: "Parametro date invalido; se espera YYYY-MM-DD." });
+      return;
+    }
+    sendJson(response, 200, pcsOverview(date));
+    return;
+  }  if (url.pathname === "/api/closures") {
     const month = url.searchParams.get("month");
     const from = url.searchParams.get("from");
     const to = url.searchParams.get("to");
@@ -3233,6 +3363,7 @@ export {
   cancelReservation,
   changeReservationStatus,
   boxDayDetail,
+  pcsOverview,
   addReservationPlayer,
   createPlatformRecord,
   updatePlatformRecord,

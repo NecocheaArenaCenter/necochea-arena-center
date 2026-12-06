@@ -109,6 +109,62 @@ export interface BoxDayDetail {
   maintenance: MaintenanceWindow[];
 }
 
+export type PcState = "free" | "in_use" | "maintenance" | "offline";
+export type PcAgentStatus = "not_configured" | "online" | "offline";
+
+export interface PcAgent {
+  status: PcAgentStatus;
+  online: boolean;
+  last_seen: string | null;
+  note: string;
+}
+
+export interface PcSession {
+  reservation_id: string;
+  date: string;
+  end_date: string;
+  start_time: string;
+  end_time: string;
+  status: ReservationStatus;
+  payment_status: string;
+  organizer: string;
+}
+
+export type PcNextReservation = PcSession;
+
+export interface PcControlAction {
+  id: string;
+  label: string;
+}
+
+export interface PcControls {
+  enabled: false;
+  requires_agent: true;
+  note: string;
+  actions: PcControlAction[];
+}
+
+export interface PcInfo {
+  id: string;
+  side: "A" | "B";
+  number: number;
+  state: PcState;
+  schedule_state: PcState;
+  agent: PcAgent;
+  current_session: PcSession | null;
+  next_reservations: PcNextReservation[];
+  maintenance: Array<{ start_time: string; end_time: string }>;
+  controls: PcControls;
+}
+
+export interface PcsPayload {
+  date: string;
+  now: string;
+  source: "demo" | "live";
+  note: string;
+  agent: { mode: "not_configured" | "connected"; note: string };
+  boxes: PcInfo[];
+}
 export interface OverviewKpis {
   reservations: number;
   cancelled: number;

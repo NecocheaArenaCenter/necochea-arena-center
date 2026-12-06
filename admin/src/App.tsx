@@ -26,7 +26,7 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
 const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   dashboard: { title: "Dashboard", subtitle: "Próximas reservas y ocupación de PCs" },
   reservations: { title: "Reservas", subtitle: "Bandeja diaria · escrituras locales" },
-  boxes: { title: "PCs", subtitle: "Estado de los 12 boxes" },
+  boxes: { title: "PCs", subtitle: "Estado, sesiones y controles (agente pendiente)" },
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },

@@ -57,6 +57,18 @@ Se requiere Node.js 22.13 o superior.
 El registro en producción permanece deshabilitado hasta configurar un proveedor de correo real para
 la confirmación de cuentas. No se debe mostrar una confirmación si no se envió el correo.
 
+
+## Entorno de control de las 12 PCs (F18)
+
+El entorno de las 12 PCs gaming está **preparado** a nivel de diseño y panel, pero las PCs todavía
+no se compraron y no hay agentes instalados. La pantalla **PCs** del admin local muestra los 12
+boxes, la sesión actual y las próximas reservas, con los controles deshabilitados ("Requiere agente
+en la PC"). La API `GET /api/pcs` es de solo lectura.
+
+El diseño completo (arquitectura, protocolo del agente, restauración con UWF / Deep Freeze
+Enterprise / VHDX, checklist de compra y caché de juegos) está en
+[docs/design/pc-control.md](docs/design/pc-control.md). No se ejecutan comandos de hardware en esta
+fase.
 ## Producción en Vercel
 
 Vercel no conserva archivos SQLite locales entre ejecuciones. Para producción, crear una base Turso

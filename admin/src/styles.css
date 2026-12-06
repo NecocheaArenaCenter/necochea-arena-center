@@ -2685,3 +2685,194 @@ button.occ:focus-visible {
   color: var(--dim);
   font-size: 11.5px;
 }
+
+/* F18 PC control skeleton (read-only until the agent exists) */
+
+.pc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.pc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.pc-card--in_use {
+  border-color: rgba(197, 244, 103, 0.4);
+  background: rgba(197, 244, 103, 0.06);
+}
+
+.pc-card--maintenance {
+  border-color: rgba(246, 199, 106, 0.32);
+  background: rgba(246, 199, 106, 0.05);
+}
+
+.pc-card--offline {
+  opacity: 0.8;
+  border-style: dashed;
+}
+
+.pc-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pc-card__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pc-card__id {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.pc-card__side {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.pc-card__state {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.pc-card__state--free {
+  color: var(--green);
+  border-color: rgba(126, 231, 135, 0.3);
+  background: rgba(126, 231, 135, 0.08);
+}
+
+.pc-card__state--in_use {
+  color: var(--accent);
+  border-color: rgba(197, 244, 103, 0.45);
+  background: rgba(197, 244, 103, 0.13);
+}
+
+.pc-card__state--maintenance {
+  color: var(--amber);
+  border-color: rgba(246, 199, 106, 0.3);
+  background: rgba(246, 199, 106, 0.08);
+}
+
+.pc-card__state--offline {
+  color: var(--dim);
+}
+
+.pc-card__agent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pc-card__agent-note {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.pc-card__section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.pc-card__section--controls {
+  gap: 7px;
+}
+
+.pc-card__label {
+  color: var(--dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.pc-card__session {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pc-card__session-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pc-card__time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.pc-card__who {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.pc-card__muted {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
+.pc-card__next {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pc-card__next-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.pc-card__next-date {
+  color: var(--dim);
+  min-width: 72px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-card__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.pc-card__actions .button {
+  padding: 4px 6px;
+  font-size: 10.5px;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.pc-card__note {
+  margin: 0;
+  color: var(--amber);
+  font-size: 10.5px;
+}

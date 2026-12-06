@@ -1,99 +1,173 @@
-import { fetchBoxes } from "../api";
+import { useState } from "react";
+import { fetchPcs } from "../api";
+import { BoxDayModal } from "../components/BoxDayModal";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
-import { OccupancyLegend } from "../components/OccupancyGrid";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
-import { longDate } from "../format";
+import { longDate, shortDate } from "../format";
 import { useApi } from "../useApi";
-import type { BoxInfo } from "../types";
+import type { PcInfo, PcState } from "../types";
 
-const STATE_LABELS: Record<string, string> = {
+const STATE_LABELS: Record<PcState, string> = {
   free: "Libre",
-  occupied: "Ocupada",
+  in_use: "En uso",
   maintenance: "Mantenimiento",
+  offline: "Offline",
 };
 
-function BoxCard({ box }: { box: BoxInfo }) {
+const AGENT_LABELS: Record<string, string> = {
+  not_configured: "No configurado",
+  online: "En línea",
+  offline: "Offline",
+};
+
+function PcCard({ pc, onDetail }: { pc: PcInfo; onDetail: (id: string) => void }) {
   return (
-    <article className={"box-card box-card--" + box.state}>
-      <header className="box-card__header">
-        <span className="box-card__id">{box.id}</span>
-        <span className={"box-card__state box-card__state--" + box.state}>
-          {STATE_LABELS[box.state] ?? box.state}
+    <article className={"pc-card pc-card--" + pc.state}>
+      <header className="pc-card__header">
+        <div className="pc-card__identity">
+          <span className="pc-card__id">{pc.id}</span>
+          <span className="pc-card__side">
+            Lado {pc.side} · PC {pc.number}
+          </span>
+        </div>
+        <span className={"pc-card__state pc-card__state--" + pc.state}>
+          {STATE_LABELS[pc.state] ?? pc.state}
         </span>
       </header>
-      {box.windows.length === 0 && box.maintenance.length === 0 ? (
-        <p className="box-card__empty">Sin reservas ni mantenimiento</p>
-      ) : (
-        <ul className="box-card__windows">
-          {box.windows.map((window) => (
-            <li key={window.reservation_id} className="box-card__window">
-              <span className="box-card__time">
-                {window.start_time}–{window.end_time}
+
+      <div className="pc-card__agent">
+        <span className={"chip " + (pc.agent.online ? "chip--ok" : "chip--warn")}>
+          Agente: {AGENT_LABELS[pc.agent.status] ?? pc.agent.status}
+        </span>
+        <span className="pc-card__agent-note">
+          {pc.agent.online ? "Reportando por LAN" : "Sin conexión"}
+        </span>
+      </div>
+
+      <div className="pc-card__section">
+        <span className="pc-card__label">Sesión actual</span>
+        {pc.current_session ? (
+          <div className="pc-card__session">
+            <div className="pc-card__session-head">
+              <span className="pc-card__time">
+                {pc.current_session.start_time} - {pc.current_session.end_time}
               </span>
-              <span className="box-card__who">@{window.organizer}</span>
-              <StatusBadge status={window.status} />
-            </li>
+              <StatusBadge status={pc.current_session.status} />
+            </div>
+            <span className="pc-card__who">@{pc.current_session.organizer}</span>
+          </div>
+        ) : (
+          <span className="pc-card__muted">Sin sesión activa</span>
+        )}
+      </div>
+
+      <div className="pc-card__section">
+        <span className="pc-card__label">Próximas reservas</span>
+        {pc.next_reservations.length === 0 ? (
+          <span className="pc-card__muted">Sin reservas próximas</span>
+        ) : (
+          <ul className="pc-card__next">
+            {pc.next_reservations.map((row) => (
+              <li key={row.reservation_id} className="pc-card__next-item">
+                <span className="pc-card__next-date">{shortDate(row.date)}</span>
+                <span className="pc-card__time">
+                  {row.start_time} - {row.end_time}
+                </span>
+                <span className="pc-card__who">@{row.organizer}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="pc-card__section pc-card__section--controls">
+        <span className="pc-card__label">Controles del agente</span>
+        <div className="pc-card__actions">
+          {pc.controls.actions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              className="button button--sm"
+              disabled
+              title={pc.controls.note}
+            >
+              {action.label}
+            </button>
           ))}
-          {box.maintenance.map((window) => (
-            <li key={window.maintenance_id} className="box-card__window">
-              <span className="box-card__time">
-                {window.start_time}–{window.end_time}
-              </span>
-              <span className="box-card__who">Mantenimiento</span>
-            </li>
-          ))}
-        </ul>
-      )}
+        </div>
+        <p className="pc-card__note">{pc.controls.note}</p>
+      </div>
+
+      <button
+        type="button"
+        className="button button--ghost button--sm"
+        onClick={() => onDetail(pc.id)}
+      >
+        Ver detalle del día
+      </button>
     </article>
   );
 }
 
 export function Boxes({ date }: { date: string }) {
-  const { data, loading, error } = useApi(() => fetchBoxes(date), [date]);
-  const boxes = data ?? [];
+  const { data, loading, error } = useApi(() => fetchPcs(date), [date]);
+  const [detailPc, setDetailPc] = useState<string | null>(null);
+  const boxes = data?.boxes ?? [];
   const sideA = boxes.filter((box) => box.side === "A");
   const sideB = boxes.filter((box) => box.side === "B");
 
   return (
     <div className="stack">
       <FetchState loading={loading} error={error} />
-      {!loading && !error ? (
-        <>
-          <Panel
-            title="Estado de las PCs"
-            subtitle={longDate(date) + " · 12 boxes (A1–A6, B1–B6)"}
-            actions={<OccupancyLegend />}
-          >
-            {boxes.length === 0 ? (
-              <EmptyState title="No se encontraron boxes" hint="Revisa que las migraciones estén aplicadas." />
-            ) : (
-              <div className="sides">
-                <div>
-                  <h3 className="sides__title">Lado A</h3>
-                  <div className="box-grid">
-                    {sideA.map((box) => (
-                      <BoxCard key={box.id} box={box} />
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h3 className="sides__title">Lado B</h3>
-                  <div className="box-grid">
-                    {sideB.map((box) => (
-                      <BoxCard key={box.id} box={box} />
-                    ))}
-                  </div>
+      {data ? (
+        <Panel
+          title="Estado de las PCs"
+          subtitle={longDate(date) + " · 12 boxes (A1-A6, B1-B6) · sin agente instalado"}
+          actions={
+            <div className="chips">
+              <span className="chip chip--ok">Libre</span>
+              <span className="chip chip--accent">En uso</span>
+              <span className="chip chip--warn">Mantenimiento</span>
+              <span className="chip chip--muted">Offline</span>
+            </div>
+          }
+        >
+          <div className="callout callout--info">{data.note}</div>
+          {boxes.length === 0 ? (
+            <EmptyState
+              title="No se encontraron boxes"
+              hint="Revisa que las migraciones estén aplicadas."
+            />
+          ) : (
+            <div className="sides">
+              <div>
+                <h3 className="sides__title">Lado A</h3>
+                <div className="pc-grid">
+                  {sideA.map((pc) => (
+                    <PcCard key={pc.id} pc={pc} onDetail={setDetailPc} />
+                  ))}
                 </div>
               </div>
-            )}
-            <p className="panel__note">
-              Vista por fecha: la PC aparece ocupada si tiene al menos una reserva no cancelada
-              ese día. No distingue franjas horarias superpuestas en esta versión.
-            </p>
-          </Panel>
-        </>
+              <div>
+                <h3 className="sides__title">Lado B</h3>
+                <div className="pc-grid">
+                  {sideB.map((pc) => (
+                    <PcCard key={pc.id} pc={pc} onDetail={setDetailPc} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+          <p className="panel__note">
+            {data.agent.note} El panel es de solo lectura en esta fase: no envía comandos a las
+            PCs. Los controles se habilitan cuando el agente esté instalado y conectado.
+          </p>
+        </Panel>
+      ) : null}
+      {detailPc ? (
+        <BoxDayModal boxId={detailPc} date={date} onClose={() => setDetailPc(null)} />
       ) : null}
     </div>
   );

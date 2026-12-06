@@ -64,6 +64,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
 | `/api/boxes/:id/day?date=YYYY-MM-DD` | Detalle de una PC en la fecha: estado y reservas con organizador, jugadores, estado y pago |
+| `/api/pcs?date=YYYY-MM-DD` | 12 boxes con estado, sesión actual, próximas reservas, agente (no configurado/offline) y controles deshabilitados. Solo lectura. |
 | `/api/games` | Juegos, plataformas, formatos y tarifas |
 | `/api/pricing` | Tarifas por cantidad de jugadores (`pricing_tiers`, solo lectura) |
 | `/api/profiles` | Perfiles con rol, correo, favoritos, flag demo y `must_change_password` (incluye PII: es local) |
@@ -165,6 +166,25 @@ Transiciones permitidas: `pending_payment -> reserved | cancelled` (aprobar pago
 `occupied -> completed | cancelled`. Cada cambio escribe `updated_at` y un evento en
 `reservation_events`; una transición inválida devuelve `422`.
 
+
+## Entorno de PCs (F18)
+
+El entorno de las 12 PCs está **preparado a nivel de diseño y panel**, pero **todavía no hay PCs ni
+agentes**. La pantalla **PCs** muestra los 12 boxes agrupados A/B con:
+
+- estado de la agenda (libre, en uso, mantenimiento) y un chip de agente **No configurado/offline**;
+- la sesión actual si una reserva de hoy está dentro de su franja;
+- las próximas reservas de cada PC;
+- los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, thaw/freeze, actualizar,
+  mantenimiento) **deshabilitados** con la nota **"Requiere agente en la PC"**.
+
+`GET /api/pcs` es **de solo lectura**. No existe ningún endpoint de escritura hacia un agente, ni
+llamadas a `DFC.EXE`/`uwfmgr`, ni cambios de hardware. El diseño completo, la decisión de
+restauración y el checklist de compra están en
+[`docs/design/pc-control.md`](../docs/design/pc-control.md).
+
+Los 12 boxes actuales son de demostración hasta que lleguen las PCs reales; el piloto se hace
+primero en **1 PC** y después se despliega en las 12.
 ## Tests / verificación
 
 Los tests de escritura **nunca** deben correr contra `data/nac.db`. Usar una copia y apuntar la API
@@ -194,7 +214,7 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
   El badge **Admin** queda solo en la fila del dueño. **Resetear contraseña** genera una temporal
   que se muestra una única vez (copiar + aviso) y obliga al usuario a cambiarla al ingresar. Si un POST
   devuelve 404 porque el admin corriendo es viejo, el mensaje pide reiniciarlo.
-- **Dashboard / PCs / Juegos / Contenido web / Cierres:** sin cambios funcionales.
+- **PCs:** esqueleto de control (F18): 12 boxes, sesión actual, próximas reservas, agente no configurado y controles deshabilitados. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
 ## Límites
 

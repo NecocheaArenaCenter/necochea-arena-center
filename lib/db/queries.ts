@@ -11,6 +11,7 @@ import type {
 } from "@/lib/mock-db/types";
 import { getDatabase } from "@/lib/db/client";
 import { evaluateAllocation } from "@/lib/reservations/allocation.mjs";
+import { reservationHasStarted } from "@/lib/reservations/leave";
 
 function stringValue(value: DatabaseValue, field: string): string {
   if (typeof value !== "string") {
@@ -368,6 +369,14 @@ export type UserReservationPlayer = {
 
 export type UserReservationBox = { id: string; side: "A" | "B"; number: number };
 
+export type UserReservationEvent = {
+  id: string;
+  type: string;
+  message: string;
+  createdAt: string;
+  readAt: string | null;
+};
+
 export type UserReservation = {
   id: string;
   date: string;
@@ -387,6 +396,12 @@ export type UserReservation = {
   /** Organizer-facing warning when the PCs are not contiguous; null otherwise. */
   contiguityWarning: string | null;
   players: UserReservationPlayer[];
+  /** Roster slots with no player that the organizer still has to fill. */
+  emptySlots: number;
+  /** Organizer-only unread "player left" notices; empty for invited players. */
+  events: UserReservationEvent[];
+  /** An invited registered player can leave until the reservation starts. */
+  canLeave: boolean;
   viewerRole: "organizer" | "guest";
 };
 
@@ -429,8 +444,12 @@ function reservationPaymentMethodValue(value: DatabaseValue): UserReservationPay
 // User-scoped read: membership (organizer or listed player) is the access rule for a
 // participant-owned reservations. `visibility` governs the public calendar, not a
 // participant-owned booking, so it is intentionally not filtered here.
-export async function getUserReservations(profileId: string): Promise<UserReservation[]> {
+export async function getUserReservations(
+  profileId: string,
+  options: { now?: Date } = {}
+): Promise<UserReservation[]> {
   const database = getDatabase();
+  const now = options.now ?? new Date();
   const reservationResult = await database.execute({
     sql: `SELECT r.*, p.username AS organizer_username
           FROM reservations r
@@ -446,7 +465,7 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
   const reservationIds = reservationResult.rows.map((row) => stringValue(row.id, "id"));
   const placeholders = reservationIds.map(() => "?").join(",");
 
-  const [playerResult, boxResult] = await Promise.all([
+  const [playerResult, boxResult, eventResult] = await Promise.all([
     database.execute({
       sql: `SELECT rp.reservation_id, rp.profile_id, rp.position, rp.guest_name,
                    rp.attendance_status, rp.attendance_responded_at, p.username
@@ -462,6 +481,15 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
             JOIN pc_boxes b ON b.id = rb.box_id
             WHERE rb.reservation_id IN (${placeholders})
             ORDER BY rb.position`,
+      args: reservationIds,
+    }),
+    database.execute({
+      sql: `SELECT id, reservation_id, type, message, created_at, read_at
+            FROM reservation_events
+            WHERE reservation_id IN (${placeholders})
+              AND type = 'reservation.player_left'
+              AND read_at IS NULL
+            ORDER BY created_at`,
       args: reservationIds,
     }),
   ]);
@@ -503,20 +531,38 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
     boxesByReservation.set(reservationId, boxes);
   }
 
+  const eventsByReservation = new Map<string, UserReservationEvent[]>();
+  for (const row of eventResult.rows) {
+    const reservationId = stringValue(row.reservation_id, "reservation_id");
+    const events = eventsByReservation.get(reservationId) ?? [];
+    events.push({
+      id: stringValue(row.id, "id"),
+      type: stringValue(row.type, "type"),
+      message:
+        row.message === null || row.message === undefined ? "" : stringValue(row.message, "message"),
+      createdAt: stringValue(row.created_at, "created_at"),
+      readAt:
+        row.read_at === null || row.read_at === undefined ? null : stringValue(row.read_at, "read_at"),
+    });
+    eventsByReservation.set(reservationId, events);
+  }
+
   return reservationResult.rows.map((row) => {
     const id = stringValue(row.id, "id");
     const organizerProfileId = stringValue(row.organizer_profile_id, "organizer_profile_id");
+    const isOrganizer = organizerProfileId === profileId;
+    const status = reservationStatusValue(row.status);
     const boxes = boxesByReservation.get(id) ?? [];
     const allocation = evaluateAllocation(boxes);
     const players = (playersByReservation.get(id) ?? []).map((player) => {
-      const isOrganizer =
+      const playerIsOrganizer =
         player.profileId !== null && player.profileId === organizerProfileId;
       return {
         ...player,
-        isOrganizer,
+        isOrganizer: playerIsOrganizer,
         // The organizer is always confirmed, even for new admin-created rows that
         // only carry the column default, so admin code does not need to change.
-        attendanceStatus: isOrganizer ? "confirmed" : player.attendanceStatus,
+        attendanceStatus: playerIsOrganizer ? "confirmed" : player.attendanceStatus,
       } satisfies UserReservationPlayer;
     });
 
@@ -532,7 +578,7 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
           ? row.end_date
           : stringValue(row.date, "date"),
       organizerUsername: stringValue(row.organizer_username, "organizer_username"),
-      status: reservationStatusValue(row.status),
+      status,
       paymentStatus: reservationPaymentStatusValue(row.payment_status),
       paymentMethod: reservationPaymentMethodValue(row.payment_method),
       totalPriceArs: numberValue(row.total_price_ars, "total_price_ars"),
@@ -540,7 +586,17 @@ export async function getUserReservations(profileId: string): Promise<UserReserv
       contiguous: allocation.contiguous,
       contiguityWarning: allocation.warning,
       players,
-      viewerRole: organizerProfileId === profileId ? "organizer" : "guest",
+      emptySlots: Math.max(0, boxes.length - players.length),
+      events: isOrganizer ? eventsByReservation.get(id) ?? [] : [],
+      canLeave:
+        !isOrganizer &&
+        (status === "pending_payment" || status === "reserved" || status === "occupied") &&
+        !reservationHasStarted(
+          stringValue(row.date, "date"),
+          stringValue(row.start_time, "start_time"),
+          now
+        ),
+      viewerRole: isOrganizer ? "organizer" : "guest",
     } satisfies UserReservation;
   });
 }

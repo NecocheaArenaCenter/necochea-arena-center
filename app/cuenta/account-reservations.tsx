@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
+  leaveReservationAction,
   setAttendanceAction,
   type AttendanceState,
+  type LeaveState,
 } from "@/app/cuenta/reservas/actions";
 import type { UserReservation } from "@/lib/db/queries";
 
@@ -48,6 +50,7 @@ function formatEndDate(reservation: UserReservation) {
 }
 
 const attendanceInitialState: AttendanceState = {};
+const leaveInitialState: LeaveState = {};
 
 // The same button confirms and un-confirms: tapping "Confirmado" returns the
 // row to "Confirmo que voy". It is only rendered for the viewer's own row.
@@ -94,6 +97,57 @@ function AttendanceToggle({
         <span className="attendance-error" role="alert">{state.error}</span>
       )}
     </form>
+  );
+}
+
+// "No es mi team" is destructive, so it asks for one inline confirmation before
+// submitting. Success makes the reservation disappear on the next render because
+// the action revalidates and the player row is gone.
+function LeaveTeamButton({ reservationId }: { reservationId: string }) {
+  const [state, formAction, pending] = useActionState(leaveReservationAction, leaveInitialState);
+  const [confirming, setConfirming] = useState(false);
+
+  if (state.ok) {
+    return (
+      <p className="leave-notice" role="status">
+        {state.success}
+      </p>
+    );
+  }
+
+  return (
+    <div className="leave-action">
+      {state.error ? (
+        <p className="leave-error" role="alert">
+          {state.error}
+        </p>
+      ) : null}
+      {confirming ? (
+        <form action={formAction} className="leave-confirm">
+          <input type="hidden" name="reservationId" value={reservationId} />
+          <span className="leave-confirm__text">
+            ¿Salir del team? El organizador buscará un reemplazo y la PC sigue paga.
+          </span>
+          <div className="leave-confirm__buttons">
+            <button className="leave-button leave-button--danger" type="submit" disabled={pending}>
+              {pending ? "Saliendo..." : "Sí, salir"}
+            </button>
+            <button
+              className="leave-button"
+              type="button"
+              disabled={pending}
+              onClick={() => setConfirming(false)}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : (
+        <button className="leave-button" type="button" onClick={() => setConfirming(true)}>
+          No es mi team
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -168,6 +222,16 @@ export default function AccountReservations({
                   </p>
                 ) : null}
 
+                {reservation.viewerRole === "organizer" && reservation.events.length > 0 ? (
+                  <div className="reservation-notices">
+                    {reservation.events.map((event) => (
+                      <p className="reservation-notice" role="status" key={event.id}>
+                        {event.message}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+
                 <div className="reservation-boxes">
                   <span className="reservation-card__label">Boxes asignados</span>
                   <p>
@@ -225,6 +289,20 @@ export default function AccountReservations({
                   </ul>
                 </div>
 
+                {reservation.viewerRole === "organizer" && reservation.emptySlots > 0 ? (
+                  <p className="reservation-empty-slot" role="status">
+                    {reservation.emptySlots === 1
+                      ? "Falta un jugador"
+                      : "Faltan " + reservation.emptySlots + " jugadores"}
+                  </p>
+                ) : null}
+
+                {reservation.canLeave ? (
+                  <div className="reservation-leave">
+                    <LeaveTeamButton reservationId={reservation.id} />
+                  </div>
+                ) : null}
+
                 <div className="reservation-card__footer">
                   <span className="reservation-card__label">Total</span>
                   <p className="reservation-total">{formatPrice(reservation.totalPriceArs)}</p>
@@ -238,7 +316,8 @@ export default function AccountReservations({
       <p className="reservations-note">
         Solo podés cambiar tu propia asistencia: tocá &ldquo;Confirmado&rdquo; para volver a
         pendiente. El organizador figura confirmado automáticamente y los invitados sin cuenta
-        no tienen asistencia.
+        no tienen asistencia. Si te invitaron y no es tu team, podés salir antes del inicio: la
+        PC sigue paga y el organizador busca un reemplazo.
       </p>
     </section>
   );

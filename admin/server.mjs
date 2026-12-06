@@ -196,18 +196,36 @@ function decorateReservation(row) {
     side: box.side,
     number: box.number,
   }));
+  // One row per roster slot so the admin detail can render positions and offer
+  // a replacement in an empty slot. Guests carry guest_name and a NULL profile_id.
+  const roster = all(
+    `SELECT rp.position, rp.profile_id, rp.guest_name, rp.attendance_status,
+            COALESCE(pr.username, rp.guest_name) AS name
+       FROM reservation_players rp
+       LEFT JOIN profiles pr ON pr.id = rp.profile_id
+      WHERE rp.reservation_id = ?
+      ORDER BY rp.position`,
+    row.id
+  ).map((player) => ({
+    position: player.position,
+    profile_id: player.profile_id,
+    guest_name: player.guest_name,
+    name: player.name,
+    attendance_status: player.attendance_status,
+  }));
   return {
     ...row,
-    players: all(
-      `SELECT COALESCE(pr.username, rp.guest_name) AS name
-         FROM reservation_players rp
-         LEFT JOIN profiles pr ON pr.id = rp.profile_id
-        WHERE rp.reservation_id = ?
-        ORDER BY rp.position`,
-      row.id
-    )
+    players: roster
       .map((player) => player.name)
       .filter((name) => typeof name === "string" && name.length > 0),
+    roster,
+    events: all(
+      `SELECT id, type, actor_profile_id, actor_role, message, created_at, read_at
+         FROM reservation_events
+        WHERE reservation_id = ?
+        ORDER BY created_at`,
+      row.id
+    ),
     boxes: boxes.map((box) => box.id),
     allocation: evaluateAllocation(boxes),
   };
@@ -2273,6 +2291,159 @@ function cancelReservation(id, body = {}) {
   return updated;
 }
 
+function validateAddPlayerBody(body) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    fail(400, "El cuerpo debe ser un objeto JSON.");
+  }
+  const fields = {};
+  const position = body.position;
+  if (
+    typeof position !== "number" ||
+    !Number.isInteger(position) ||
+    position < 0 ||
+    position > MAX_PLAYERS - 1
+  ) {
+    fields.position = `La posición debe ser un entero entre 0 y ${MAX_PLAYERS - 1}.`;
+  }
+  const kind = body.kind === "registered" || body.kind === "guest" ? body.kind : null;
+  if (kind === null) {
+    fields.kind = 'El tipo debe ser "registered" o "guest".';
+  }
+  let username = null;
+  let guestName = null;
+  let guestPhone = null;
+  if (kind === "registered") {
+    if (
+      typeof body.username !== "string" ||
+      body.username.trim().length === 0 ||
+      body.username.length > 80
+    ) {
+      fields.username = "Elegí un usuario registrado válido.";
+    } else {
+      username = body.username.trim();
+    }
+  } else if (kind === "guest") {
+    if (
+      typeof body.guest_name !== "string" ||
+      body.guest_name.trim().length === 0 ||
+      body.guest_name.length > 80
+    ) {
+      fields.guest_name = "Cada invitado necesita un nombre (máx. 80 caracteres).";
+    } else {
+      guestName = body.guest_name.trim();
+    }
+    if (body.guest_phone !== undefined && body.guest_phone !== null) {
+      if (typeof body.guest_phone !== "string" || body.guest_phone.length > 40) {
+        fields.guest_phone = "El teléfono del invitado es inválido.";
+      } else {
+        guestPhone = body.guest_phone.trim() || null;
+      }
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { position, kind, username, guestName, guestPhone };
+}
+
+function addReservationPlayer(id, body) {
+  const input = validateAddPlayerBody(body);
+  const current = reservationById(id);
+  if (!current) fail(404, `No existe la reserva ${id}.`);
+  if (current.status === "cancelled" || current.status === "completed") {
+    fail(422, "No se pueden agregar jugadores a una reserva cancelada o completada.", {
+      status: "Estado no permitido.",
+    });
+  }
+
+  // A roster slot must be an existing PC position of the reservation, empty now.
+  const boxPositions = all(
+    `SELECT position FROM reservation_boxes WHERE reservation_id = ? ORDER BY position`,
+    id
+  ).map((row) => row.position);
+  if (!boxPositions.includes(input.position)) {
+    fail(422, `La posición ${input.position} no es una PC de esta reserva.`, {
+      position: "Elegí un puesto que exista en la reserva.",
+    });
+  }
+  const occupied = one(
+    `SELECT 1 AS present FROM reservation_players WHERE reservation_id = ? AND position = ?`,
+    id,
+    input.position
+  );
+  if (occupied) {
+    fail(409, "Ese puesto ya está ocupado.", { position: "El puesto ya tiene un jugador." });
+  }
+
+  let profileId = null;
+  let guestName = null;
+  let guestPhone = null;
+  let displayName = "";
+  if (input.kind === "registered") {
+    const profile = findProfile(input.username);
+    if (!profile) {
+      fail(422, `El jugador "${input.username}" no existe.`, {
+        username: "El usuario no existe o no está registrado.",
+      });
+    }
+    const already = one(
+      `SELECT 1 AS present FROM reservation_players WHERE reservation_id = ? AND profile_id = ?`,
+      id,
+      profile.id
+    );
+    if (already) {
+      fail(409, "El jugador ya está en la reserva.", {
+        username: "Ese jugador ya está en el team.",
+      });
+    }
+    profileId = profile.id;
+    displayName = profile.username;
+  } else {
+    guestName = input.guestName;
+    guestPhone = input.guestPhone;
+    displayName = guestName;
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    withWriteTransaction(() => {
+      // No price change: the team size tier was fixed when the reservation was
+      // created, so a replacement fills the paid slot without touching amounts.
+      run(
+        `INSERT INTO reservation_players
+           (reservation_id, profile_id, guest_name, guest_phone, position, attendance_status)
+         VALUES (?, ?, ?, ?, ?, 'pending')`,
+        id,
+        profileId,
+        guestName,
+        guestPhone,
+        input.position
+      );
+      // Filling the empty slot resolves the organizer's "player left" notice.
+      run(
+        `UPDATE reservation_events
+            SET read_at = ?
+          WHERE reservation_id = ? AND type = 'reservation.player_left' AND read_at IS NULL`,
+        nowIso,
+        id
+      );
+      run(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.player_added', 'admin-local', 'admin', ?, ?, NULL)`,
+        randomUUID(),
+        id,
+        `Se agregó a ${displayName} en el puesto ${input.position + 1}.`,
+        nowIso
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+
+  const updated = reservationById(id);
+  if (!updated) throw new Error(`La reserva ${id} desapareció después de agregar el jugador.`);
+  return updated;
+}
+
 function sendJson(response, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload, null, 2);
   response.writeHead(statusCode, {
@@ -2457,6 +2628,19 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const playerMatch = /^\/api\/reservations\/([^/]+)\/players$/.exec(pathname);
+  if (playerMatch) {
+    let id;
+    try {
+      id = decodeURIComponent(playerMatch[1]);
+    } catch {
+      fail(400, "Identificador de reserva inválido.");
+    }
+    if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
+    sendJson(response, 201, addReservationPlayer(id, body));
+    return;
+  }
+
   const match = /^\/api\/reservations\/([^/]+)\/(approve-payment|complete|cancel)$/.exec(pathname);
   if (match) {
     let id;
@@ -2626,6 +2810,7 @@ if (!process.env.VITEST) {
 export {
   createReservationRecord,
   cancelReservation,
+  addReservationPlayer,
   createPlatformRecord,
   updatePlatformRecord,
   createGameRecord,

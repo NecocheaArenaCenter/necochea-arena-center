@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useState } from "react";
 import {
   ApiError,
+  addReservationPlayer,
   approveReservationPayment,
   cancelReservation,
   completeReservation,
+  fetchProfiles,
   fetchReservations,
 } from "../api";
 import { EmptyState } from "../components/EmptyState";
@@ -14,7 +16,8 @@ import { ReservationForm } from "../components/ReservationForm";
 import { PaymentBadge, StatusBadge } from "../components/StatusBadge";
 import { money, shortDate } from "../format";
 import { useApi } from "../useApi";
-import type { ReservationRow } from "../types";
+import { UserAutocomplete } from "../components/UserAutocomplete";
+import type { AddPlayerPayload, ReservationRow } from "../types";
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: "Efectivo",
@@ -120,6 +123,183 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
   );
 }
 
+function ReservationRoster({
+  row,
+  onAddPlayer,
+}: {
+  row: ReservationRow;
+  onAddPlayer: (position: number) => void;
+}) {
+  return (
+    <div className="roster-panel">
+      <span className="roster-panel__title">Roster por PC</span>
+      <ul className="roster-list">
+        {row.boxes.map((boxId, position) => {
+          const slot = row.roster.find((entry) => entry.position === position);
+          return (
+            <li className="roster-item" key={boxId}>
+              <span className="roster-item__box">{boxId}</span>
+              <span className="roster-item__name">
+                {slot ? slot.name : "Vacio"}
+                {slot && slot.guest_name ? (
+                  <span className="roster-item__tag">invitado</span>
+                ) : null}
+              </span>
+              {slot ? null : (
+                <button
+                  type="button"
+                  className="button button--sm"
+                  onClick={() => onAddPlayer(position)}
+                >
+                  Agregar jugador
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <span className="roster-panel__title">Eventos</span>
+      {row.events.length === 0 ? (
+        <span className="detail-muted">Sin eventos registrados.</span>
+      ) : (
+        <ul className="event-list">
+          {row.events.map((event) => (
+            <li className="event-item" key={event.id}>
+              <span className="event-item__type">{event.type}</span>
+              <span className="event-item__message">{event.message ?? "-"}</span>
+              <span className="event-item__time">{event.created_at}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AddPlayerForm({
+  reservationId,
+  position,
+  onCancel,
+  onAdded,
+}: {
+  reservationId: string;
+  position: number;
+  onCancel: () => void;
+  onAdded: (row: ReservationRow) => void;
+}) {
+  const profilesState = useApi(fetchProfiles, []);
+  const profiles = profilesState.data ?? [];
+  const [kind, setKind] = useState<"registered" | "guest">("registered");
+  const [username, setUsername] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    let payload: AddPlayerPayload;
+    if (kind === "registered") {
+      if (!username.trim()) {
+        setError("Elegi un jugador registrado.");
+        return;
+      }
+      payload = { position, kind: "registered", username: username.trim() };
+    } else {
+      if (!guestName.trim()) {
+        setError("Completa el nombre del invitado.");
+        return;
+      }
+      payload = {
+        position,
+        kind: "guest",
+        guest_name: guestName.trim(),
+        ...(guestPhone.trim() ? { guest_phone: guestPhone.trim() } : {}),
+      };
+    }
+    setBusy(true);
+    try {
+      onAdded(await addReservationPlayer(reservationId, payload));
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="add-player" onSubmit={submit}>
+      <div className="add-player__header">
+        <strong>Agregar jugador al puesto {position + 1}</strong>
+        <div className="team-toggle" role="group" aria-label="Tipo de jugador">
+          <button
+            type="button"
+            className={"team-toggle__btn" + (kind === "registered" ? " is-active" : "")}
+            aria-pressed={kind === "registered"}
+            onClick={() => setKind("registered")}
+          >
+            Registrado
+          </button>
+          <button
+            type="button"
+            className={"team-toggle__btn" + (kind === "guest" ? " is-active" : "")}
+            aria-pressed={kind === "guest"}
+            onClick={() => setKind("guest")}
+          >
+            Invitado
+          </button>
+        </div>
+      </div>
+      {error ? <div className="callout callout--error">{error}</div> : null}
+      {profilesState.error ? (
+        <div className="callout callout--error">
+          No se pudieron cargar los perfiles: {profilesState.error}
+        </div>
+      ) : null}
+      {kind === "registered" ? (
+        <UserAutocomplete
+          id={"add-player-" + position}
+          label="Jugador registrado"
+          value={username}
+          profiles={profiles}
+          placeholder="Buscar jugador..."
+          onChange={setUsername}
+        />
+      ) : (
+        <div className="form-grid">
+          <label className="form-field">
+            <span className="form-field__label">Nombre del invitado</span>
+            <input
+              value={guestName}
+              maxLength={80}
+              placeholder="Ej. Pedro (sin cuenta)"
+              onChange={(event) => setGuestName(event.target.value)}
+            />
+          </label>
+          <label className="form-field">
+            <span className="form-field__label">Telefono (opcional)</span>
+            <input
+              value={guestPhone}
+              maxLength={40}
+              placeholder="Opcional"
+              onChange={(event) => setGuestPhone(event.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      <div className="modal__actions">
+        <button type="button" className="button" onClick={onCancel} disabled={busy}>
+          Cancelar
+        </button>
+        <button type="submit" className="button button--primary" disabled={busy}>
+          {busy ? "Agregando..." : "Agregar jugador"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function ReservationDetailModal({
   row,
   onClose,
@@ -134,8 +314,14 @@ function ReservationDetailModal({
   const [busy, setBusy] = useState<"approve" | "complete" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [addPosition, setAddPosition] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCurrent(row);
+    setAddPosition(null);
+  }, [row]);
 
   const approved = current.payment_status === "approved";
   const canComplete = current.status === "reserved" || current.status === "occupied";
@@ -228,6 +414,21 @@ function ReservationDetailModal({
       }
     >
       <ReservationDetail row={current} />
+      <ReservationRoster row={current} onAddPlayer={setAddPosition} />
+      {addPosition !== null ? (
+        <AddPlayerForm
+          reservationId={current.id}
+          position={addPosition}
+          onCancel={() => setAddPosition(null)}
+          onAdded={(updated) => {
+            setCurrent(updated);
+            onChanged(updated);
+            setAddPosition(null);
+            setError(null);
+            setSuccess("Jugador agregado. El precio se mantiene.");
+          }}
+        />
+      ) : null}
       {confirmingCancel ? (
         <div className="callout callout--error cancel-confirm">
           <p className="panel__note">

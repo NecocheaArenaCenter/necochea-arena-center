@@ -44,6 +44,8 @@ export interface ReservationRow {
   players: string[];
   boxes: string[];
   allocation?: AllocationSummary;
+  roster: RosterSlot[];
+  events: ReservationEventRow[];
 }
 
 export interface AllocationSummary {
@@ -51,6 +53,28 @@ export interface AllocationSummary {
   contiguous: boolean;
   warning: string | null;
 }
+
+export interface RosterSlot {
+  position: number;
+  profile_id: string | null;
+  name: string | null;
+  guest_name: string | null;
+  attendance_status: string | null;
+}
+
+export interface ReservationEventRow {
+  id: string;
+  type: string;
+  actor_profile_id: string | null;
+  actor_role: string | null;
+  message: string | null;
+  created_at: string;
+  read_at: string | null;
+}
+
+export type AddPlayerPayload =
+  | { position: number; kind: "registered"; username: string }
+  | { position: number; kind: "guest"; guest_name: string; guest_phone?: string };
 export interface BoxWindow {
   reservation_id: string;
   start_time: string;

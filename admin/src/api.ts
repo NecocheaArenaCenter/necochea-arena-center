@@ -4,6 +4,7 @@ import type {
   ClosuresPayload,
   ContactInput,
   ContentPayload,
+  AddPlayerPayload,
   CreateReservationPayload,
   Expense,
   ExpenseCategory,
@@ -110,6 +111,9 @@ export const cancelReservation = (id: string, reason?: string | null) =>
     `/api/reservations/${encodeURIComponent(id)}/cancel`,
     reason ? { reason } : {}
   );
+
+export const addReservationPlayer = (id: string, payload: AddPlayerPayload) =>
+  post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/players`, payload);
 
 export const createPlatform = (payload: PlatformInput) =>
   post<Platform>("/api/platforms", payload);

@@ -251,13 +251,16 @@ describe("F15 source wiring", () => {
     expect(screen.includes("Alias de transferencia")).toBe(true);
   });
 
-  it("registers the nav item and the reservation detail section", () => {
+  it("registers the nav item and the reservation messages modal", () => {
     const app = readSource("admin/src/App.tsx");
     expect(app.includes('id: "messages"')).toBe(true);
     expect(app.includes('label: "Mensajes"')).toBe(true);
 
     const reservations = readSource("admin/src/screens/Reservations.tsx");
-    expect(reservations.includes("Mensajes para enviar")).toBe(true);
-    expect(reservations.includes("fetchReservationMessages")).toBe(true);
+    expect(reservations.includes("ReservationMessagesModal")).toBe(true);
+
+    const modal = readSource("admin/src/components/ReservationMessagesModal.tsx");
+    expect(modal.includes("Mensajes para enviar")).toBe(true);
+    expect(modal.includes("fetchReservationMessages")).toBe(true);
   });
 });

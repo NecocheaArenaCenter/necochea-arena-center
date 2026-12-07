@@ -2544,6 +2544,64 @@ input {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* F22: reservation messages modal + row actions */
+
+.reservation-messages--modal {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.message-card__phone {
+  display: inline-block;
+  margin-top: 2px;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.message-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.message-card__actions a.button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.message-card__actions a.button:not(.button--primary) {
+  color: var(--fg);
+}
+
+.button.message-card__sent {
+  color: var(--green);
+  border-color: rgba(126, 231, 135, 0.35);
+  background: rgba(126, 231, 135, 0.08);
+}
+
+.button.message-card__sent:hover {
+  color: var(--green);
+  border-color: var(--green);
+}
+
+.messages-progress {
+  margin-right: auto;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+
 /* F17: clickable occupancy + PC day detail + inline status */
 
 button.occ {

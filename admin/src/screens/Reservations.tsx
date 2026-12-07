@@ -8,14 +8,13 @@ import {
   fetchProfiles,
   fetchReservations,
   fetchReservationsRange,
-  fetchReservationMessages,
 } from "../api";
-import { CopyButton } from "../components/CopyButton";
 import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Modal } from "../components/Modal";
 import { Panel } from "../components/Panel";
 import { ReservationForm } from "../components/ReservationForm";
+import { ReservationMessagesModal } from "../components/ReservationMessagesModal";
 import { PaymentBadge, StatusBadge } from "../components/StatusBadge";
 import { money, shortDate, todayISO } from "../format";
 import {
@@ -424,7 +423,6 @@ function ReservationDetailModal({
     >
       <ReservationDetail row={current} />
       <ReservationRoster row={current} onAddPlayer={setAddPosition} />
-      <ReservationMessages reservationId={current.id} />
       {addPosition !== null ? (
         <AddPlayerForm
           reservationId={current.id}
@@ -488,67 +486,15 @@ function ReservationDetailModal({
     </Modal>
   );
 }
-function ReservationMessages({ reservationId }: { reservationId: string }) {
-  const { data, loading, error } = useApi(
-    () => fetchReservationMessages(reservationId),
-    [reservationId]
-  );
-
-  if (loading) {
-    return <p className="detail-muted">Generando mensajes...</p>;
-  }
-  if (error) {
-    return (
-      <div className="callout callout--error">
-        No se pudieron generar los mensajes: {error}
-      </div>
-    );
-  }
-  if (!data) return null;
-
-  return (
-    <div className="reservation-messages">
-      <div className="reservation-messages__header">
-        <span className="roster-panel__title">Mensajes para enviar</span>
-        <span className="detail-muted">
-          {data.messages.length} mensajes · los invitados sin cuenta no reciben mensaje
-        </span>
-      </div>
-      {data.guest_names.length > 0 ? (
-        <p className="form-hint">
-          Invitados incluidos en el texto pero sin mensaje propio: {data.guest_names.join(", ")}.
-        </p>
-      ) : null}
-      <div className="message-cards">
-        {data.messages.map((message) => (
-          <article
-            className="message-card"
-            key={message.recipient_type + ":" + (message.recipient_profile_id ?? message.recipient_name)}
-          >
-            <header className="message-card__header">
-              <div>
-                <h4 className="message-card__title">
-                  {message.recipient_type === "organizer" ? "Organizador" : "Jugador"}
-                </h4>
-                <span className="message-card__key">@{message.recipient_name}</span>
-              </div>
-              <span className="chip chip--accent">Copiar / WhatsApp</span>
-            </header>
-            <pre className="message-preview">{message.body}</pre>
-            <CopyButton text={message.body} />
-          </article>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function ReservationTable({
   rows,
   onSelect,
+  onMessages,
 }: {
   rows: ReservationRow[];
   onSelect: (row: ReservationRow) => void;
+  onMessages: (row: ReservationRow) => void;
 }) {
   return (
     <div className="table-wrap">
@@ -563,7 +509,7 @@ function ReservationTable({
             <th>Estado</th>
             <th>Pago</th>
             <th className="table__num">Total</th>
-            <th>Detalle</th>
+            <th>Acciones</th>
           </tr>
         </thead>
         <tbody>
@@ -592,16 +538,28 @@ function ReservationTable({
               </td>
               <td className="table__num table__nowrap">{money(row.total_price_ars)}</td>
               <td>
-                <button
-                  type="button"
-                  className="button button--sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelect(row);
-                  }}
-                >
-                  Ver
-                </button>
+                <div className="row-actions">
+                  <button
+                    type="button"
+                    className="button button--sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelect(row);
+                    }}
+                  >
+                    Detalle
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onMessages(row);
+                    }}
+                  >
+                    Mensajes
+                  </button>
+                </div>
               </td>
             </tr>
           ))}
@@ -617,12 +575,14 @@ function ReservationGroup({
   emptyTitle,
   emptyHint,
   onSelect,
+  onMessages,
 }: {
   title: string;
   rows: ReservationRow[];
   emptyTitle: string;
   emptyHint: string;
   onSelect: (row: ReservationRow) => void;
+  onMessages: (row: ReservationRow) => void;
 }) {
   return (
     <section className="reservation-group">
@@ -630,7 +590,7 @@ function ReservationGroup({
       {rows.length === 0 ? (
         <EmptyState title={emptyTitle} hint={emptyHint} />
       ) : (
-        <ReservationTable rows={rows} onSelect={onSelect} />
+        <ReservationTable rows={rows} onSelect={onSelect} onMessages={onMessages} />
       )}
     </section>
   );
@@ -650,6 +610,7 @@ export function Reservations({
     [date, refreshToken]
   );
   const [selected, setSelected] = useState<ReservationRow | null>(null);
+  const [messagesRow, setMessagesRow] = useState<ReservationRow | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const rows = data ?? [];
@@ -730,6 +691,7 @@ export function Reservations({
                 emptyTitle="Sin reservas para hoy"
                 emptyHint="Creá una reserva local con el botón de arriba."
                 onSelect={setSelected}
+                onMessages={setMessagesRow}
               />
               <ReservationGroup
                 title="Mañana"
@@ -737,6 +699,7 @@ export function Reservations({
                 emptyTitle="Sin reservas para mañana"
                 emptyHint="Las reservas de mañana aparecerán acá."
                 onSelect={setSelected}
+                onMessages={setMessagesRow}
               />
               <ReservationGroup
                 title="Próxima semana"
@@ -744,17 +707,26 @@ export function Reservations({
                 emptyTitle="Sin reservas para la próxima semana"
                 emptyHint="Se muestran los próximos 7 días."
                 onSelect={setSelected}
+                onMessages={setMessagesRow}
               />
               {buckets.past.length > 0 ? (
                 <details className="reservation-collapse">
                   <summary>Anteriores ({buckets.past.length})</summary>
-                  <ReservationTable rows={buckets.past} onSelect={setSelected} />
+                  <ReservationTable
+                    rows={buckets.past}
+                    onSelect={setSelected}
+                    onMessages={setMessagesRow}
+                  />
                 </details>
               ) : null}
               {buckets.beyond.length > 0 ? (
                 <details className="reservation-collapse">
                   <summary>Más adelante ({buckets.beyond.length})</summary>
-                  <ReservationTable rows={buckets.beyond} onSelect={setSelected} />
+                  <ReservationTable
+                    rows={buckets.beyond}
+                    onSelect={setSelected}
+                    onMessages={setMessagesRow}
+                  />
                 </details>
               ) : null}
             </div>
@@ -764,7 +736,11 @@ export function Reservations({
               hint="Probá con otro día o creá una reserva local con el botón de arriba."
             />
           ) : (
-            <ReservationTable rows={rows} onSelect={setSelected} />
+            <ReservationTable
+              rows={rows}
+              onSelect={setSelected}
+              onMessages={setMessagesRow}
+            />
           )
         ) : null}
       </Panel>
@@ -773,6 +749,13 @@ export function Reservations({
           row={selected}
           onClose={() => setSelected(null)}
           onChanged={handleChanged}
+        />
+      ) : null}
+
+      {messagesRow ? (
+        <ReservationMessagesModal
+          row={messagesRow}
+          onClose={() => setMessagesRow(null)}
         />
       ) : null}
 

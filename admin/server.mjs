@@ -189,7 +189,7 @@ const RESERVATION_COLUMNS = `
   r.payment_method, r.visibility, r.hourly_price_ars, r.total_price_ars, r.extras_total_ars,
   r.final_amount_ars, r.source, r.notes, r.created_at, r.updated_at,
   r.confirmed_by, r.confirmed_at, r.confirmation_source, r.proof_reference,
-  p.username AS organizer, p.full_name AS organizer_name
+  p.username AS organizer, p.full_name AS organizer_name, p.phone AS organizer_phone
 `;
 
 function decorateReservation(row) {
@@ -210,7 +210,8 @@ function decorateReservation(row) {
   // a replacement in an empty slot. Guests carry guest_name and a NULL profile_id.
   const roster = all(
     `SELECT rp.position, rp.profile_id, rp.guest_name, rp.attendance_status,
-            COALESCE(pr.username, rp.guest_name) AS name
+            COALESCE(pr.username, rp.guest_name) AS name,
+            COALESCE(pr.phone, rp.guest_phone) AS phone
        FROM reservation_players rp
        LEFT JOIN profiles pr ON pr.id = rp.profile_id
       WHERE rp.reservation_id = ?
@@ -221,6 +222,7 @@ function decorateReservation(row) {
     profile_id: player.profile_id,
     guest_name: player.guest_name,
     name: player.name,
+    phone: player.phone,
     attendance_status: player.attendance_status,
   }));
   return {

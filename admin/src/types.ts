@@ -60,6 +60,7 @@ export interface RosterSlot {
   profile_id: string | null;
   name: string | null;
   guest_name: string | null;
+  phone?: string | null;
   attendance_status: string | null;
 }
 
@@ -527,6 +528,7 @@ export interface ReservationMessage {
   recipient_type: "organizer" | "player";
   recipient_profile_id: string | null;
   recipient_name: string;
+  recipient_phone: string | null;
   channel: MessageChannel;
   subject: string | null;
   body: string;

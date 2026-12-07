@@ -18,7 +18,7 @@ flujo general y trabajo todavía pendiente; no pretende documentar cada archivo.
 | [mock-data-slice.md](mock-data-slice.md) | Modelo de datos y fixtures de simulación. |
 | [plan-phases.md](../plan-phases.md) | Plan por fases: reservas, admin separado y caché LAN. |
 | [design/reservations-backend.md](../design/reservations-backend.md) | Diseño del backend de reservas, API, pagos y cierre diario. |
-| [design/messages.md](../design/messages.md) | Catálogo de mensajes, placeholders y mensajes por reserva (F15). |
+| [design/messages.md](../design/messages.md) | Catálogo de mensajes (F15), mensajes por reserva y normalización de teléfonos para WhatsApp (F22). |
 | [database-schema.md](../design/database-schema.md) | Referencia del esquema, ERD por dominio y revisión de diseño de la base. |
 | [design/admin-program.md](../design/admin-program.md) | Programa de administración (F2): opciones de arquitectura, outbox, API y correo. |
 | [design/pc-control.md](../design/pc-control.md) | Entorno de control de las 12 PCs: VHDX elegido, agente piloto F19 y control LAN, sesiones y checklist. |

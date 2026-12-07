@@ -1,8 +1,8 @@
 ---
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 status: active
-description: Catálogo de mensajes (F15), placeholders y algoritmo de mensajes por reserva.
-tags: [messages, catalog, reservations, admin, f15]
+description: Catálogo de mensajes (F15), algoritmo de mensajes por reserva y teléfonos WhatsApp (F22).
+tags: [messages, catalog, reservations, admin, f15, f22, whatsapp]
 version: 1.0
 doc_language: spanish
 ---
@@ -117,20 +117,42 @@ Algoritmo:
 6. El texto se limpia: se colapsan espacios y se eliminan caracteres de control. Los nombres se
    insertan como texto plano, nunca como HTML.
 
+### Teléfonos para WhatsApp (F22)
+
+`recipient_phone` se calcula en tiempo de lectura con `lib/messages/phone.mjs` (`normalizePhone`).
+Los teléfonos guardados en `profiles.phone` y `reservation_players.guest_phone` **nunca se
+modifican**: el normalizador solo produce la forma internacional que el admin usa para abrir
+WhatsApp.
+
+- Quita todo carácter no numérico y el prefijo internacional `00`.
+- Acepta `+54 9 <área> <número>`, `54 ...`, la forma local `0<área>15<número>`, la forma con `9`
+  inicial sin país y la forma nacional sin prefijo.
+- Devuelve `549<área><número>` o `null`.
+
+Devuelve `null` para los placeholders de demo (`+54 9 000 000 0000`), los números demasiado cortos o
+inválidos (relleno tipo `1111111111`). Un número de 10 dígitos se asume móvil y recibe el prefijo
+`549`; si en realidad es un fijo, el enlace de WhatsApp puede no resolver, pero **Copiar** sigue
+disponible.
+
 ## Admin API
 
 | Método y ruta | Respuesta |
 |---|---|
 | `GET /api/messages` | Lista de plantillas ordenadas por categoría y posición. |
-| `GET /api/reservations/:id/messages` | `{ reservation_id, date, start_time, end_time, amount_ars, alias, alias_configured, organizer, registered_players, guest_names, messages[] }`. Cada mensaje: `recipient_type` (`organizer`/`player`), `recipient_profile_id`, `recipient_name`, `channel`, `body`. |
+| `GET /api/reservations/:id/messages` | `{ reservation_id, date, end_date, start_time, end_time, amount_ars, alias, alias_configured, organizer, registered_players, guest_names, messages[] }`. Cada mensaje: `recipient_type` (`organizer`/`player`), `recipient_profile_id`, `recipient_name`, `recipient_phone` (`string \| null`), `channel`, `body`. `recipient_phone` es el teléfono normalizado del organizador y de cada jugador registrado; los invitados sin cuenta nunca reciben mensaje aunque tengan teléfono. |
 | `POST /api/settings` | Acepta `transfer_alias` además de los ajustes de horario. |
 
 ## Admin UI
 
 - **Mensajes** (nuevo ítem de navegación): catálogo agrupado por categoría, con asunto (email),
   cuerpo, placeholders y botón **Copiar** (toast `Copiado`). Incluye el campo editable del alias.
-- **Reservas → detalle**: sección **Mensajes para enviar** con los N mensajes reales de la reserva,
-  cada uno con **Copiar**. Se listan los invitados sin mensaje propio.
+- **Reservas → lista**: cada fila tiene **Detalle** y **Mensajes**. **Mensajes** abre en un modal los
+  mensajes de esa reserva, fuera del detalle. Cada mensaje muestra el destinatario (organizador o
+  jugador) y su teléfono normalizado, con **Abrir WhatsApp** (`wa.me`), **WhatsApp Web** y **Copiar**
+  como respaldo. El modal incluye un toggle **Enviado ✓** por mensaje y un contador `X/Y enviados`.
+  Si falta el teléfono o es inválido, WhatsApp se deshabilita pero **Copiar** sigue disponible. El
+  estado enviado es solo de sesión: no se persiste. Los invitados sin cuenta se listan como
+  incluidos en el texto, sin mensaje propio.
 
 ## Pruebas
 
@@ -141,4 +163,14 @@ Algoritmo:
   presentes en el texto.
 - Mensaje del organizador con monto y alias configurado.
 - Equipo de 1: se elimina el segmento `con ...`.
-- Cableado del cliente (copiar, nav, detalle de reserva).
+- Cableado del cliente (copiar, nav, modal `ReservationMessagesModal` con `Mensajes para enviar`).
+
+`tests/messages.f22.test.ts` cubre:
+
+- La matriz del normalizador: formatos AR (internacional con y sin `9`, `00`, local `0<área>15`,
+  `9` sin país, nacional desnudo) y rechazo de placeholders de demo, números cortos y entrada vacía.
+- `recipient_phone` en el payload: organizador y jugador registrado normalizados, placeholder de demo
+  en `null`.
+- Exclusión de invitados aunque lleven teléfono: sin mensaje propio y presentes en `guest_names`.
+- Cableado de fuentes: selección de `organizer_phone` / `COALESCE(pr.phone` en el admin server y uso
+  de `normalizePhone` en el generador.

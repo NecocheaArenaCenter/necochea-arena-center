@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 status: active
 description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
 tags: [slice, generality, auth, sqlite, profiles]
-version: 2.0
+version: 2.1
 ---
 
 # Accounts — Slice Generalities
@@ -11,12 +11,12 @@ version: 2.0
 ## What this slice is
 
 Autenticación y perfiles de NAC. SQLite/libSQL guarda las credenciales hasheadas, los perfiles,
-los tokens de confirmación de un solo uso y las sesiones.
+los tokens de activación de un solo uso (bienvenida y correo heredado) y las sesiones.
 
 ## Boundaries
 
-**Incluye:** alta de cuenta, confirmación por correo, login con correo o nick, mantenimiento de
-sesión, página de cuenta, perfil y rol.
+**Incluye:** alta de cuenta, activación asistida por WhatsApp o por el enlace de correo heredado,
+login con correo o nick, mantenimiento de sesión, página de cuenta, perfil y rol.
 
 **No incluye:** panel administrativo operativo, reservas, historial de juego o gestión de usuarios.
 Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenciales.
@@ -44,14 +44,32 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 - `db/migrations/0012_password_reset_requests.sql` — tabla `password_reset_tokens`.
 - `app/cuenta/account-panel.tsx` — en modo `resetMode` monta el formulario de recuperación en lugar
   del cambio forzado.
+- `db/migrations/0013_phone_welcome.sql` — columna `profiles.phone_verified_at`, tabla
+  `welcome_tokens` y plantilla `bienvenida` del catálogo.
+- `lib/auth/welcome-token.mjs` — tokens de bienvenida: SHA-256, TTL de siete días, enlace
+  `/auth/callback` y cuerpo del mensaje con `{link}`.
+- `lib/auth/welcome.ts` — consumo transaccional y de un solo uso del token de bienvenida.
 
 ## How it works
 
-El registro local crea una fila `profiles`, una credencial en `auth_accounts` y un token
-SHA-256 de confirmación con vencimiento de 24 horas. El enlace de desarrollo consume el token una
-sola vez, confirma la cuenta y crea una sesión. El login acepta nick o correo; la cookie de sesión
-es HttpOnly y la base solo conserva su hash. El rol inicial siempre es `user`; la asignación de
-`admin` se hace directamente en la base y nunca desde el formulario.
+El registro local crea una fila `profiles` y una credencial en `auth_accounts`. Hasta F22B el alta
+emitía además un token SHA-256 de confirmación de correo con 24 horas de vigencia y el enlace de
+desarrollo lo consumía una sola vez para confirmar la cuenta y crear la sesión. El login acepta
+nick o correo; la cookie de sesión es HttpOnly y la base solo conserva su hash. El rol inicial
+siempre es `user`; la asignación de `admin` se hace directamente en la base y nunca desde el
+formulario.
+
+Desde F22B el alta real también guarda el teléfono como `+549<área><número>` (área y número se
+piden por separado, sin el 15) y deja la cuenta con `profiles.phone_verified_at` en NULL, es decir
+pendiente. La activación normal es asistida: se emite un token de bienvenida de un solo uso
+(guardado solo como SHA-256, TTL de siete días en `welcome_tokens`) y un administrador abre
+`wa.me` con el teléfono del jugador y le envía el enlace `/auth/callback?token=...` junto con el
+mensaje `bienvenida` del catálogo. Al
+abrir el enlace se marcan `phone_verified_at` y `email_verified_at`, se crea la sesión y el usuario
+entra al sitio. El token usado no se puede reutilizar y el vencido se elimina. El enlace de correo
+anterior se conserva como respaldo: si el token no es de bienvenida, el callback intenta el flujo
+de `email_verification_tokens`, que ahora también limpia el estado pendiente del teléfono. En
+desarrollo el enlace de bienvenida se muestra en la pantalla de registro.
 
 Un reset desde el admin genera una contraseña temporal de 10 caracteres, guarda solo su hash scrypt
 y marca `auth_accounts.must_change_password = 1`. El login redirige a `/?cuenta=cambiar-password`, donde el panel sobre el Home pide nueva + repetir y limpia el flag al guardar; al terminar queda abierto el perfil. La contraseña anterior deja de ser válida y el reset revoca las sesiones abiertas.
@@ -77,7 +95,10 @@ El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cue
 - Mantener `LIBSQL_AUTH_TOKEN` fuera del cliente y del control de versiones.
 - Los perfiles demo se guardan con `is_demo = 1`, sin credenciales y con unicidad separada de las
   cuentas reales.
-- El registro en producción permanece deshabilitado mientras no haya un proveedor de correo real.
+- El registro en producción permanece deshabilitado por decisión explícita: la activación ya es
+  asistida por WhatsApp (enlace de bienvenida), pero el operador debe configurar
+  `NEXT_PUBLIC_SITE_URL` con el dominio real y levantar el gate a mano. No se habilita al conectar
+  un proveedor de correo.
 - Las contraseñas nunca se muestran: el admin solo puede resetearlas a una temporal de un solo uso.
 
 ## Dependencies
@@ -89,8 +110,13 @@ El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cue
 
 ## Known gaps & accepted debt
 
-- El correo de producción todavía no tiene dominio ni proveedor definitivos; por eso el registro real
-  sigue bloqueado fuera de desarrollo. Sin `RESEND_API_KEY` y `MAIL_FROM` no se envía correo: en
-  desarrollo el enlace de recuperación se muestra en la página y no sale mail real.
+- El correo de producción todavía no tiene dominio ni proveedor definitivos: sin `RESEND_API_KEY` y
+  `MAIL_FROM` no se envía correo y en desarrollo el enlace de recuperación se muestra en la página.
+  El registro real sigue bloqueado fuera de desarrollo por decisión explícita (ver convenciones), no
+  por el proveedor de correo.
+- El enlace de bienvenida necesita `NEXT_PUBLIC_SITE_URL` apuntando al dominio real: con el valor por
+  defecto (`http://localhost:3000`) el link solo funciona en la máquina de desarrollo. Además, el
+  admin debe apuntar a la misma base SQLite/libSQL que el sitio, porque el token de bienvenida se
+  valida contra la fila que creó el registro.
 - El panel admin es local (`admin/`, 127.0.0.1) y no tiene autenticación propia; no exponerlo en red.
 - No usar contraseñas fijas en el código.

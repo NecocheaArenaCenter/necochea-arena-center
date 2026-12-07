@@ -3,7 +3,7 @@ last_updated: 2026-12-07
 status: active
 description: Catálogo de mensajes (F15), algoritmo de mensajes por reserva y teléfonos WhatsApp (F22).
 tags: [messages, catalog, reservations, admin, f15, f22, whatsapp]
-version: 1.0
+version: 1.1
 doc_language: spanish
 ---
 
@@ -110,10 +110,14 @@ Algoritmo:
      `alias a configurar`.
 5. Mensaje de cada jugador registrado:
    - `{invitado}` = nick del destinatario.
-   - `{otros_jugadores}` = organizador + resto de participantes (nicks + invitados) **excluyendo al
-     destinatario** (la exclusión se hace por `profile_id`).
-   - Si solo queda el organizador, el texto se renderiza como
-     `"También va a estar {organizador}"` (singular).
+   - `{otros_jugadores}` = resto de participantes (nicks + invitados) **excluyendo al organizador y
+     al destinatario** (la exclusión se hace por `profile_id`). El organizador ya está nombrado por
+     `{organizador}`, así que no se repite en la lista.
+   - Si queda exactamente un participante, el texto se renderiza como
+     `"También va a estar <nombre>"` (singular).
+   - Si no queda ninguno (equipo de 2: organizador + destinatario), se elimina por completo el
+     segmento `"También van a estar {otros_jugadores}."` y el mensaje sigue con
+     `"por parte de <organizador>. Hablá con ellos para organizar. ¡Te esperamos!"`.
 6. El texto se limpia: se colapsan espacios y se eliminan caracteres de control. Los nombres se
    insertan como texto plano, nunca como HTML.
 
@@ -133,6 +137,49 @@ Devuelve `null` para los placeholders de demo (`+54 9 000 000 0000`), los númer
 inválidos (relleno tipo `1111111111`). Un número de 10 dígitos se asume móvil y recibe el prefijo
 `549`; si en realidad es un fijo, el enlace de WhatsApp puede no resolver, pero **Copiar** sigue
 disponible.
+
+### Alta con teléfono (F22b)
+
+El alta de jugador y el alta asistida desde el admin piden el teléfono en tres partes:
+
+- Prefijo internacional **fijo**: `+54 9` (no editable).
+- **Código de área** (editable; ej. `2262`, `221`, `11`).
+- **Número** sin el `15` (ej. `217319`).
+
+El valor guardado es canónico: `+549<area><numero>` (E.164-ish, 13 dígitos). La UI lo muestra como
+`+54 9 <area> <numero>`.
+
+Helpers en `lib/messages/phone.mjs`:
+
+- `normalizePhoneParts(area, number)` → `"+549<area><numero>"` o `null`. Limpia no-dígitos, exige
+  área de 2–4 dígitos y número de 6–8 con total exacto de 10, rechaza área con `0` inicial, partes
+  en cero y rellenos de un solo dígito repetido.
+- `splitStoredPhone(value)` → `{ area, number } | null`. Acepta `+549...`, `+54 9 ...`, `54 9 ...`
+  y `549...`; separa el área con una tabla curada (4 dígitos, luego 3, luego `11`) y cae en un corte
+  de 3 dígitos para prefijos desconocidos. La tabla es solo para mostrar: el valor guardado es el
+  canónico.
+- `formatPhoneDisplay(value)` → `"+54 9 <area> <numero>"`, o el texto original si no se puede
+  parsear.
+
+En paralelo, `recipient_phone` de los mensajes por reserva sigue calculándose en tiempo de lectura
+con `normalizePhone`; los helpers de alta no reescriben teléfonos ya guardados.
+
+### Bienvenida (F22b)
+
+Se agrega una quinta plantilla al catálogo:
+
+| key | Categoría | Canal | Placeholders |
+|---|---|---|---|
+| `bienvenida` | `cuenta` | `copy` | `["link"]` |
+
+Cuerpo:
+
+```text
+Creaste una cuenta en Necochea Arena Center. Apretá este link para terminar el armado: {link}
+```
+
+La consume el admin al dar el alta asistida: arma el enlace de `wa.me` para que el jugador reciba el
+mensaje. No hay envío por API ni por email; el operador copia o abre WhatsApp manualmente.
 
 ## Admin API
 

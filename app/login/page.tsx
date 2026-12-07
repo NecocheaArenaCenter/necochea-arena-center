@@ -21,7 +21,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 async function LoginForm({ searchParams }: LoginPageProps) {
   const { error, confirmed } = await searchParams;
   const notice = error === "confirmation"
-    ? "No pudimos confirmar el correo. Pedí un nuevo enlace o intentá registrarte otra vez."
+    ? "No pudimos activar la cuenta. Pedí un nuevo enlace de bienvenida."
     : confirmed === "1"
       ? "Tu correo quedó confirmado. Ya podés ingresar."
       : undefined;

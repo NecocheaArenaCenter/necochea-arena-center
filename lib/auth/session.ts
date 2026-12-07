@@ -61,6 +61,12 @@ export async function consumeEmailVerificationToken(token: string) {
       sql: "UPDATE auth_accounts SET email_verified_at = ? WHERE profile_id = ?",
       args: [now, row.profile_id],
     });
+    // The legacy email link is still a valid activation path, so it clears the
+    // pending phone state too (F22B).
+    await transaction.execute({
+      sql: "UPDATE profiles SET phone_verified_at = COALESCE(phone_verified_at, ?) WHERE id = ?",
+      args: [now, row.profile_id],
+    });
     await transaction.commit();
     return {
       profileId: row.profile_id,

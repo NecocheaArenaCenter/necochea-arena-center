@@ -65,7 +65,7 @@ export function Users() {
                     </td>
                     <td>{profile.full_name}</td>
                     <td className="table__nowrap">{profile.email ?? "—"}</td>
-                    <td className="table__nowrap">{profile.phone}</td>
+                    <td className="table__nowrap">{profile.phone_display}</td>
                     <td>
                       <div className="password-cell">
                         <span className="password-mask">••••••••</span>

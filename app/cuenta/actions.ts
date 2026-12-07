@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { changePassword, completeForcedPasswordChange } from "@/lib/auth/change-password";
 import { getDatabase } from "@/lib/db/client";
+import { normalizePhoneParts } from "@/lib/messages/phone.mjs";
 
 type ProfileField = "fullName" | "phone" | "username" | "email";
 
@@ -56,7 +57,10 @@ export async function updateProfileAction(
   }
 
   const fullName = getText(formData, "fullName");
-  const phone = getText(formData, "phone");
+  const phone = normalizePhoneParts(
+    getText(formData, "phoneArea"),
+    getText(formData, "phoneNumber")
+  );
   const username = getText(formData, "username").toLowerCase();
   const email = getText(formData, "email").toLowerCase();
   const fieldErrors: Partial<Record<ProfileField, string>> = {};
@@ -64,8 +68,8 @@ export async function updateProfileAction(
   if (fullName.length < 2 || fullName.length > 100) {
     fieldErrors.fullName = "Ingresá tu nombre y apellido (2 a 100 caracteres).";
   }
-  if (phone.length < 7 || phone.length > 30) {
-    fieldErrors.phone = "Ingresá un teléfono válido con código de área (7 a 30 caracteres).";
+  if (!phone) {
+    fieldErrors.phone = "Ingresá el código de área y el número sin 15 (ej. 2262 y 217319).";
   }
   if (!USERNAME_PATTERN.test(username)) {
     fieldErrors.username = "El nick debe tener entre 3 y 24 caracteres: letras, números o guion bajo.";
@@ -74,7 +78,7 @@ export async function updateProfileAction(
     fieldErrors.email = "Ingresá un correo electrónico válido.";
   }
 
-  if (Object.keys(fieldErrors).length > 0) {
+  if (Object.keys(fieldErrors).length > 0 || !phone) {
     return { fieldErrors };
   }
 

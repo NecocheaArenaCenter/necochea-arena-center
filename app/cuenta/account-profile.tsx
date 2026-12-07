@@ -6,6 +6,7 @@ import ProfileForm from "@/app/cuenta/profile-form";
 import ChangePasswordForm from "@/app/cuenta/change-password-form";
 import FavoritesCarousel from "@/app/cuenta/favorites-carousel";
 import type { UserFavorite } from "@/lib/db/queries";
+import { formatPhoneDisplay } from "@/lib/messages/phone.mjs";
 import type { Game, Platform } from "@/lib/mock-db/types";
 
 type AccountProfileProps = {
@@ -89,7 +90,7 @@ export default function AccountProfile({
         <dl className="profile-details">
           <div><dt>Nick</dt><dd>{profile.username}</dd></div>
           <div><dt>Correo</dt><dd>{profile.email}</dd></div>
-          <div><dt>Teléfono</dt><dd>{profile.phone}</dd></div>
+          <div><dt>Teléfono</dt><dd>{formatPhoneDisplay(profile.phone)}</dd></div>
           <div><dt>Nombre completo</dt><dd>{profile.fullName}</dd></div>
         </dl>
 

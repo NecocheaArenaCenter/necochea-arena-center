@@ -2,6 +2,7 @@ import { Fragment, useState, type ChangeEvent } from "react";
 import {
   ApiError,
   fetchOverview,
+  fetchPendingWelcomes,
   updateReservationStatus,
 } from "../api";
 import { EmptyState } from "../components/EmptyState";
@@ -11,6 +12,7 @@ import { KpiCard } from "../components/KpiCard";
 import { OccupancyGrid, OccupancyLegend } from "../components/OccupancyGrid";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
+import { WelcomePendingModal } from "../components/WelcomePendingModal";
 import { longDate, shortDate } from "../format";
 import { useApi } from "../useApi";
 import type { ReservationRow, ReservationStatus } from "../types";
@@ -100,7 +102,9 @@ function UpcomingStatusControl({
 export function Dashboard({ date }: { date: string }) {
   const [refreshToken, setRefreshToken] = useState(0);
   const [detailBox, setDetailBox] = useState<string | null>(null);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
   const { data, loading, error } = useApi(() => fetchOverview(date), [date, refreshToken]);
+  const pending = useApi(fetchPendingWelcomes, [refreshToken]);
 
   function refresh() {
     setRefreshToken((token) => token + 1);
@@ -126,6 +130,13 @@ export function Dashboard({ date }: { date: string }) {
               value={data.kpis.occupied + " / " + data.kpis.totalBoxes}
               hint={data.kpis.free + " libres · " + data.kpis.maintenance + " en mantenimiento"}
               tone={data.kpis.occupied > 0 ? "accent" : "default"}
+            />
+            <KpiCard
+              label="Bienvenidas pendientes"
+              value={String(pending.data?.length ?? 0)}
+              hint={pending.error ? "No se pudo leer" : "Enviar link por WhatsApp"}
+              tone={(pending.data?.length ?? 0) > 0 ? "warn" : "default"}
+              onClick={() => setWelcomeOpen(true)}
             />
           </div>
 
@@ -189,6 +200,12 @@ export function Dashboard({ date }: { date: string }) {
       ) : null}
       {detailBox ? (
         <BoxDayModal boxId={detailBox} date={date} onClose={() => setDetailBox(null)} />
+      ) : null}
+      {welcomeOpen ? (
+        <WelcomePendingModal
+          onClose={() => setWelcomeOpen(false)}
+          onChanged={refresh}
+        />
       ) : null}
     </div>
   );

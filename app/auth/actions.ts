@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { getDatabase } from "@/lib/db/client";
 import {
@@ -9,6 +9,12 @@ import {
   destroySession,
   verifyPassword,
 } from "@/lib/auth/session";
+import { normalizePhoneParts } from "@/lib/messages/phone.mjs";
+import {
+  buildWelcomeLink,
+  createWelcomeToken,
+  resolveSiteUrl,
+} from "@/lib/auth/welcome-token.mjs";
 
 export type AuthFormState = {
   error?: string;
@@ -30,16 +36,24 @@ export async function signUpAction(
   formData: FormData
 ): Promise<AuthFormState> {
   if (process.env.NODE_ENV !== "development") {
+    // Explicit operator decision: public signup stays disabled outside
+    // development until the real domain is configured (NEXT_PUBLIC_SITE_URL)
+    // and the operator lifts this gate. Activation is the assisted WhatsApp
+    // welcome link (an admin sends it after the manual signup), not the mail
+    // provider, so the old email-provider gate text no longer applies.
     return {
-      error: "El registro requiere configurar el envío real de correos antes de habilitarse en producción.",
+      error:
+        "El registro público todavía no está habilitado. Un administrador activa la cuenta con el enlace de bienvenida que te envía por WhatsApp.",
     };
   }
 
   const username = getText(formData, "username").toLowerCase();
   const fullName = getText(formData, "fullName");
-  const phone = getText(formData, "phone");
+  const phoneArea = getText(formData, "phoneArea");
+  const phoneNumber = getText(formData, "phoneNumber");
   const email = getText(formData, "email").toLowerCase();
   const password = formData.get("password");
+  const phone = normalizePhoneParts(phoneArea, phoneNumber);
 
   if (!/^[a-z0-9_]{3,24}$/.test(username)) {
     return {
@@ -49,8 +63,10 @@ export async function signUpAction(
   if (fullName.length < 2 || fullName.length > 100) {
     return { error: "Ingresá tu nombre y apellido." };
   }
-  if (phone.length < 7 || phone.length > 30) {
-    return { error: "Ingresá un teléfono válido con código de área." };
+  if (!phone) {
+    return {
+      error: "Ingresá el código de área y el número sin 15 (ej. 2262 y 217319).",
+    };
   }
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { error: "Ingresá un correo electrónico válido." };
@@ -59,14 +75,12 @@ export async function signUpAction(
     return { error: "La contraseña debe tener entre 8 y 128 caracteres." };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  let confirmationUrl: string;
+  const siteUrl = resolveSiteUrl();
   try {
     const url = new URL("/auth/callback", siteUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw new Error("Unsupported site URL protocol.");
     }
-    confirmationUrl = url.toString();
   } catch (error) {
     console.error("NEXT_PUBLIC_SITE_URL is invalid.", error);
     return { error: "La dirección del sitio configurada para confirmar el correo no es válida." };
@@ -74,9 +88,7 @@ export async function signUpAction(
 
   const profileId = randomUUID();
   const now = new Date();
-  const verificationToken = randomBytes(32).toString("base64url");
-  const tokenHash = createHash("sha256").update(verificationToken).digest("hex");
-  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const welcomeToken = createWelcomeToken(now);
   const passwordHash = await createPasswordHash(password);
   const database = getDatabase();
 
@@ -92,6 +104,8 @@ export async function signUpAction(
   const transaction = await database.transaction("write");
 
   try {
+    // phone_verified_at is left out on purpose: a new real account is pending
+    // until the welcome link (or an assisted admin action) activates it.
     await transaction.execute({
       sql: `INSERT INTO profiles
             (id, username, full_name, phone, role, is_demo, created_at)
@@ -105,9 +119,16 @@ export async function signUpAction(
       args: [profileId, email, passwordHash, now.toISOString()],
     });
     await transaction.execute({
-      sql: `INSERT INTO email_verification_tokens (token_hash, profile_id, expires_at, created_at)
-            VALUES (?, ?, ?, ?)`,
-      args: [tokenHash, profileId, expiresAt.toISOString(), now.toISOString()],
+      sql: `INSERT INTO welcome_tokens
+            (id, profile_id, token_hash, expires_at, used_at, sent_at, created_at)
+            VALUES (?, ?, ?, ?, NULL, NULL, ?)`,
+      args: [
+        welcomeToken.id,
+        profileId,
+        welcomeToken.tokenHash,
+        welcomeToken.expiresAt,
+        welcomeToken.createdAt,
+      ],
     });
     await transaction.commit();
   } catch (error) {
@@ -128,11 +149,10 @@ export async function signUpAction(
     transaction.close();
   }
 
-  const url = new URL(confirmationUrl);
-  url.searchParams.set("token", verificationToken);
   return {
-    success: "Cuenta creada. Confirmá tu correo usando este enlace local de desarrollo.",
-    confirmationUrl: url.toString(),
+    success:
+      "Cuenta creada. Un administrador te va a enviar la bienvenida por WhatsApp. En desarrollo podés abrir el enlace de bienvenida.",
+    confirmationUrl: buildWelcomeLink(siteUrl, welcomeToken.token),
   };
 }
 
@@ -177,7 +197,10 @@ export async function signInAction(
       return { error: "El nick o el correo electrónico no son correctos." };
     }
     if (account.email_verified_at === null) {
-      return { error: "Primero confirmá tu correo desde el enlace local de desarrollo." };
+      return {
+        error:
+          "Primero activá tu cuenta desde el enlace de bienvenida que te enviamos por WhatsApp.",
+      };
     }
 
     await createSession(account.id);

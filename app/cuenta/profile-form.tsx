@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { splitStoredPhone } from "@/lib/messages/phone.mjs";
 import { updateProfileAction, type ProfileFormState } from "@/app/cuenta/actions";
 
 type ProfileFormProps = {
@@ -24,6 +25,7 @@ export default function ProfileForm({
 }: ProfileFormProps) {
   const [state, formAction, pending] = useActionState(updateProfileAction, initialState);
   const fieldErrors = state.fieldErrors ?? {};
+  const phoneParts = splitStoredPhone(phone);
 
   return (
     <form action={formAction} className="profile-form">
@@ -66,19 +68,40 @@ export default function ProfileForm({
         </label>
 
         <label className="profile-field">
-          Teléfono
+          Código de área
           <input
-            name="phone"
+            name="phoneArea"
             type="tel"
-            defaultValue={phone}
-            autoComplete="tel"
-            minLength={7}
-            maxLength={30}
+            inputMode="numeric"
+            defaultValue={phoneParts?.area ?? ""}
+            placeholder="2262"
+            autoComplete="tel-area-code"
+            maxLength={4}
             required
             aria-invalid={fieldErrors.phone ? true : undefined}
           />
+          <span className="profile-field__hint">Prefijo +54 9. Ej. 2262</span>
           {fieldErrors.phone && (
             <span className="profile-field__error" role="alert">{fieldErrors.phone}</span>
+          )}
+        </label>
+
+        <label className="profile-field">
+          Número (sin 15)
+          <input
+            name="phoneNumber"
+            type="tel"
+            inputMode="numeric"
+            defaultValue={phoneParts?.number ?? ""}
+            placeholder="217319"
+            autoComplete="tel-national"
+            maxLength={8}
+            required
+            aria-invalid={fieldErrors.phone ? true : undefined}
+          />
+          <span className="profile-field__hint">Sin el 15, ej. 217319</span>
+          {!phoneParts && phone && (
+            <span className="profile-field__hint">Valor guardado: {phone}</span>
           )}
         </label>
 

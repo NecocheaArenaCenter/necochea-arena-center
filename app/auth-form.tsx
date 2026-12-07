@@ -59,7 +59,7 @@ export default function AuthForm({
       {state.success && <p className="auth-message auth-message--success" role="status">{state.success}</p>}
       {state.confirmationUrl && (
         <a className="button button--primary auth-submit" href={state.confirmationUrl}>
-          Confirmar correo de desarrollo <span aria-hidden="true">↗</span>
+          Abrir enlace de bienvenida (desarrollo) <span aria-hidden="true">↗</span>
         </a>
       )}
 
@@ -94,18 +94,35 @@ export default function AuthForm({
                   required
                 />
               </label>
-              <label>
-                Teléfono
-                <input
-                  name="phone"
-                  type="tel"
-                  placeholder="Código de área + número"
-                  autoComplete="tel"
-                  minLength={7}
-                  maxLength={30}
-                  required
-                />
-              </label>
+              <div className="auth-phone-field">
+                <span className="auth-phone-prefix">+54 9</span>
+                <label>
+                  Código de área
+                  <input
+                    name="phoneArea"
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="2262"
+                    autoComplete="tel-area-code"
+                    maxLength={4}
+                    required
+                  />
+                  <span className="auth-field-hint">Ej. 2262</span>
+                </label>
+                <label>
+                  Número (sin 15)
+                  <input
+                    name="phoneNumber"
+                    type="tel"
+                    inputMode="numeric"
+                    placeholder="217319"
+                    autoComplete="tel-national"
+                    maxLength={8}
+                    required
+                  />
+                  <span className="auth-field-hint">Sin el 15, ej. 217319</span>
+                </label>
+              </div>
               <label>
                 Correo electrónico
                 <input
@@ -146,7 +163,8 @@ export default function AuthForm({
 
           {isRegister && (
             <p className="auth-privacy-note">
-              En desarrollo, la confirmación se realiza mediante un enlace local.
+              Un administrador te envía la bienvenida por WhatsApp. En desarrollo podés abrir
+              el enlace de bienvenida desde acá.
             </p>
           )}
 

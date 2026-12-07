@@ -12,7 +12,8 @@ export function CreateUserModal({
 }) {
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phoneArea, setPhoneArea] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -37,7 +38,8 @@ export function CreateUserModal({
       const saved = await createUser({
         username: username.trim(),
         full_name: fullName.trim(),
-        phone: phone.trim(),
+        phone_area: phoneArea.trim(),
+        phone_number: phoneNumber.trim(),
         email: email.trim(),
         password,
       });
@@ -57,7 +59,7 @@ export function CreateUserModal({
   return (
     <Modal
       title="Crear usuario"
-      subtitle="Se crea listo para iniciar sesión, sin verificación de correo"
+      subtitle="Se crea listo para iniciar sesión, con el teléfono verificado por el admin"
       onClose={onClose}
       footer={
         <div className="modal__actions">
@@ -110,20 +112,42 @@ export function CreateUserModal({
           </label>
         </div>
         <div className="form-grid">
-          <label className="form-field">
-            <span className="form-field__label">Teléfono</span>
-            <input
-              value={phone}
-              maxLength={30}
-              required
-              placeholder="+54 9 ..."
-              onChange={(event) => {
-                setPhone(event.target.value);
-                clearField("phone");
-              }}
-            />
+          <div className="form-field">
+            <span className="form-field__label">Teléfono (+54 9)</span>
+            <div className="form-grid">
+              <label className="form-field">
+                <span className="form-field__label">Código de área</span>
+                <input
+                  value={phoneArea}
+                  maxLength={4}
+                  required
+                  placeholder="2262"
+                  inputMode="numeric"
+                  autoComplete="tel-area-code"
+                  onChange={(event) => {
+                    setPhoneArea(event.target.value);
+                    clearField("phone");
+                  }}
+                />
+              </label>
+              <label className="form-field">
+                <span className="form-field__label">Número (sin 15)</span>
+                <input
+                  value={phoneNumber}
+                  maxLength={8}
+                  required
+                  placeholder="217319"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  onChange={(event) => {
+                    setPhoneNumber(event.target.value);
+                    clearField("phone");
+                  }}
+                />
+              </label>
+            </div>
             {fields.phone ? <span className="field-error">{fields.phone}</span> : null}
-          </label>
+          </div>
           <label className="form-field">
             <span className="form-field__label">Correo electrónico</span>
             <input
@@ -158,8 +182,8 @@ export function CreateUserModal({
           {fields.password ? <span className="field-error">{fields.password}</span> : null}
         </label>
         <p className="form-hint">
-          El usuario se crea con rol <strong>user</strong> y correo ya verificado. No se envía ningún
-          email.
+          El usuario se crea con rol <strong>user</strong>, teléfono verificado por el admin y el
+          correo ya verificado. No se envía ningún email.
         </p>
       </form>
     </Modal>

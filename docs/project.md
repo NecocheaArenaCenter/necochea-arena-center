@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
@@ -84,7 +84,11 @@ docs/project.md              Entrada técnica canónica para agentes
   reescribir reservas históricas.
 - Las fixtures de `lib/mock-db/` se cargan en la base una sola vez; la base SQLite local no se
   comparte ni se publica en Git.
-- No habilitar el registro de producción hasta conectar el proveedor real de correo.
+- El registro público sigue deshabilitado fuera de desarrollo por decisión explícita del operador,
+  aunque la activación ya no depende de un proveedor de correo: el alta pide teléfono por partes,
+  deja el perfil pendiente (`profiles.phone_verified_at` NULL) y un administrador envía por WhatsApp
+  un enlace de bienvenida de un solo uso. Habilitarlo requiere configurar `NEXT_PUBLIC_SITE_URL` con
+  el dominio real y levantar el gate a mano.
 - La organización de esta documentación por punto de entrada y slices adapta el método de
   [documentation-onrails](https://github.com/Nijnamovich/documentation-onrails) al proyecto NAC.
 

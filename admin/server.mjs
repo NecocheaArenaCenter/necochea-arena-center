@@ -7,7 +7,7 @@
 // the loopback admin API on a network.
 import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -17,7 +17,32 @@ import {
   CONTIGUITY_WARNING,
 } from "../lib/reservations/allocation.mjs";
 import { generateReservationMessages } from "../lib/messages/generation.mjs";
+import { normalizePhone, normalizePhoneParts, formatPhoneDisplay } from "../lib/messages/phone.mjs";
+import {
+  createWelcomeToken,
+  buildWelcomeLink,
+  renderWelcomeBody,
+  resolveSiteUrl,
+  WELCOME_TEMPLATE_KEY,
+} from "../lib/auth/welcome-token.mjs";
 import { AgentError, createAgentService } from "./agents.mjs";
+
+// The admin is usually launched from `admin/`, so process.cwd() does not point
+// at the repo root. Load the root .env.local without overriding variables that
+// are already set (tests and CI configure their own environment).
+function loadRootEnv() {
+  try {
+    const text = readFileSync(fileURLToPath(new URL("../.env.local", import.meta.url)), "utf8");
+    for (const line of text.split(/\r?\n/)) {
+      const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+      if (!match || process.env[match[1]] !== undefined) continue;
+      process.env[match[1]] = match[2].replace(/^["']|["']$/g, "");
+    }
+  } catch {
+    // .env.local is optional (tests and CI set env explicitly).
+  }
+}
+loadRootEnv();
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.ADMIN_API_PORT ?? 3001);
@@ -717,9 +742,26 @@ function validateCreateUserBody(body) {
   if (fullName.length < 2 || fullName.length > 100) {
     fields.full_name = "Ingresá nombre y apellido (2 a 100 caracteres).";
   }
-  const phone = typeof body.phone === "string" ? body.phone.trim() : "";
-  if (phone.length < 7 || phone.length > 30) {
-    fields.phone = "Ingresá un teléfono válido (7 a 30 caracteres).";
+  const phoneArea = typeof body.phone_area === "string" ? body.phone_area.trim() : "";
+  const phoneNumber = typeof body.phone_number === "string" ? body.phone_number.trim() : "";
+  let phone;
+  if (phoneArea !== "" || phoneNumber !== "") {
+    // Preferred shape: the admin gathers the area code and the subscriber
+    // number separately so the stored value is the canonical "+549...".
+    const normalized = normalizePhoneParts(phoneArea, phoneNumber);
+    if (!normalized) {
+      fields.phone = "Ingresá código de área y número sin 15 (ej. 2262 y 217319).";
+    } else {
+      phone = normalized;
+    }
+  } else {
+    // Legacy raw phone, kept so older callers and tests keep working.
+    const legacy = typeof body.phone === "string" ? body.phone.trim() : "";
+    if (legacy.length < 7 || legacy.length > 30) {
+      fields.phone = "Ingresá un teléfono válido (7 a 30 caracteres).";
+    } else {
+      phone = legacy;
+    }
   }
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
@@ -753,12 +795,15 @@ function createUserRecord(body) {
 
   try {
     withWriteTransaction(() => {
+      // Admin-created accounts are considered verified: the operator already
+      // knows the person, so phone_verified_at is set with the same timestamp.
       run(
-        "INSERT INTO profiles (id, username, full_name, phone, role, is_demo, created_at) VALUES (?, ?, ?, ?, 'user', 0, ?)",
+        "INSERT INTO profiles (id, username, full_name, phone, role, is_demo, created_at, phone_verified_at) VALUES (?, ?, ?, ?, 'user', 0, ?, ?)",
         id,
         input.username,
         input.fullName,
         input.phone,
+        timestamp,
         timestamp
       );
       // No email is sent: the address is marked verified immediately so the
@@ -791,16 +836,23 @@ function createUserRecord(body) {
   }
 
   const created = one(
-    "SELECT id, username, full_name, phone, role, is_demo, created_at FROM profiles WHERE id = ?",
+    "SELECT id, username, full_name, phone, role, is_demo, created_at, phone_verified_at FROM profiles WHERE id = ?",
     id
   );
   // Match the /api/profiles row shape so callers can rely on the same type.
-  return { ...created, email: input.email, favorites: [], must_change_password: 0 };
+  return {
+    ...created,
+    email: input.email,
+    favorites: [],
+    must_change_password: 0,
+    phone_display: formatPhoneDisplay(created.phone),
+  };
 }
 
 function listProfiles() {
   const rows = all(
     `SELECT p.id, p.username, p.full_name, p.phone, p.role, p.is_demo, p.created_at,
+            p.phone_verified_at,
             a.email, COALESCE(a.must_change_password, 0) AS must_change_password
        FROM profiles p
        LEFT JOIN auth_accounts a ON a.profile_id = p.id
@@ -821,7 +873,76 @@ function listProfiles() {
     ...row,
     email: row.email ?? null,
     favorites: favoritesByProfile.get(row.id) ?? [],
+    phone_display: formatPhoneDisplay(row.phone),
   }));
+}
+
+// F22B assisted welcome: real accounts that signed up but have not validated
+// their phone yet. The admin sends the single-use link over WhatsApp.
+function listPendingWelcomes() {
+  const rows = all(
+    `SELECT p.id, p.username, p.full_name, p.phone, p.created_at, a.email,
+            (SELECT MAX(w.sent_at) FROM welcome_tokens w WHERE w.profile_id = p.id) AS last_sent_at
+       FROM profiles p
+       JOIN auth_accounts a ON a.profile_id = p.id
+      WHERE p.is_demo = 0 AND p.phone_verified_at IS NULL
+      ORDER BY p.created_at ASC`
+  );
+  return rows.map((row) => ({
+    profile_id: row.id,
+    username: row.username,
+    full_name: row.full_name,
+    phone: row.phone,
+    phone_display: formatPhoneDisplay(row.phone),
+    email: row.email ?? null,
+    created_at: row.created_at,
+    last_sent_at: row.last_sent_at ?? null,
+  }));
+}
+
+function sendWelcomeRecord(id) {
+  const profile = one(
+    `SELECT p.id, p.username, p.full_name, p.phone, p.phone_verified_at, p.is_demo, a.email
+       FROM profiles p
+       JOIN auth_accounts a ON a.profile_id = p.id
+      WHERE p.id = ?`,
+    id
+  );
+  // Only real accounts with credentials can be activated by a welcome link.
+  if (!profile || Number(profile.is_demo) !== 0) fail(404, "No existe el usuario.");
+  if (profile.phone_verified_at !== null) fail(409, "Ese usuario ya tiene el teléfono verificado.");
+  const contact = normalizePhone(profile.phone);
+  if (!contact) fail(400, "El teléfono del usuario no es un móvil válido para WhatsApp.");
+  const template = one(
+    "SELECT body FROM message_templates WHERE key = ? AND is_active = 1 LIMIT 1",
+    WELCOME_TEMPLATE_KEY
+  );
+  const welcome = createWelcomeToken();
+  const link = buildWelcomeLink(resolveSiteUrl(), welcome.token);
+  const message = renderWelcomeBody(template?.body, link);
+  const sentAt = nowIso();
+  withWriteTransaction(() => {
+    // Resend rotates: any still-unused token for this profile is invalidated.
+    run("UPDATE welcome_tokens SET used_at = ? WHERE profile_id = ? AND used_at IS NULL", sentAt, id);
+    run(
+      `INSERT INTO welcome_tokens
+         (id, profile_id, token_hash, expires_at, used_at, sent_at, created_at)
+       VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+      welcome.id, id, welcome.tokenHash, welcome.expiresAt, sentAt, welcome.createdAt
+    );
+  });
+  return {
+    profile_id: id,
+    username: profile.username,
+    full_name: profile.full_name,
+    phone: profile.phone,
+    phone_display: formatPhoneDisplay(profile.phone),
+    email: profile.email ?? null,
+    link,
+    message,
+    sent_at: sentAt,
+    whatsapp_digits: contact,
+  };
 }
 
 // Temporary passwords are shown once in the admin UI. Only their scrypt hash is
@@ -3072,6 +3193,10 @@ function handleGet(url, response) {
     sendJson(response, 200, content(includeDemo));
     return;
   }
+  if (url.pathname === "/api/welcome/pending") {
+    sendJson(response, 200, listPendingWelcomes());
+    return;
+  }
 
   const boxDayMatch = /^\/api\/boxes\/([^/]+)\/day$/.exec(url.pathname);
   if (boxDayMatch) {
@@ -3200,6 +3325,12 @@ async function handlePost(request, url, response) {
   const resetPasswordMatch = /^\/api\/users\/([^/]+)\/reset-password$/.exec(pathname);
   if (resetPasswordMatch) {
     sendJson(response, 200, resetUserPasswordRecord(routeId(resetPasswordMatch[1])));
+    return;
+  }
+
+  const welcomeSendMatch = /^\/api\/welcome\/([^/]+)\/send$/.exec(pathname);
+  if (welcomeSendMatch) {
+    sendJson(response, 200, sendWelcomeRecord(routeId(welcomeSendMatch[1])));
     return;
   }
 
@@ -3677,6 +3808,8 @@ export {
   reservationMessages,
   createUserRecord,
   listProfiles,
+  listPendingWelcomes,
+  sendWelcomeRecord,
   resetUserPasswordRecord,
   validateCreateUserBody,
   validateSettingsBody,

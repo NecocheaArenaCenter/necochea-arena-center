@@ -4486,3 +4486,19 @@ a {
   background: rgba(246, 199, 106, 0.08);
   color: #f6c76a;
 }
+
+
+/* F22b phone signup: fixed +54 9 prefix above the area/number inputs. */
+.auth-phone-field {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 10px;
+}
+
+.auth-phone-prefix {
+  grid-column: 1 / -1;
+  color: #7e8579;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}

@@ -34,6 +34,8 @@ import type {
   SettingsInput,
   SiteContactRow,
   SiteSettings,
+  WelcomePendingRow,
+  WelcomeSendResult,
 } from "./types";
 
 export class ApiError extends Error {
@@ -115,6 +117,7 @@ export const fetchBoxDay = (id: string, date: string) =>
 export const fetchGames = () => get<GamesPayload>("/api/games");
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
+export const fetchPendingWelcomes = () => get<WelcomePendingRow[]>("/api/welcome/pending");
 export const fetchSettings = () => get<SiteSettings>("/api/settings");
 export const fetchMessageTemplates = () => get<MessageTemplate[]>("/api/messages");
 export const fetchReservationMessages = (id: string) =>
@@ -209,3 +212,6 @@ export const createUser = (payload: CreateUserInput) =>
 
 export const resetUserPassword = (id: string) =>
   post<ResetPasswordResult>(`/api/users/${encodeURIComponent(id)}/reset-password`, {});
+
+export const sendWelcome = (id: string) =>
+  post<WelcomeSendResult>(`/api/welcome/${encodeURIComponent(id)}/send`, {});

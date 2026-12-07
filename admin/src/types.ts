@@ -252,12 +252,38 @@ export interface Profile {
   username: string;
   full_name: string;
   phone: string;
+  phone_display: string;
+  phone_verified_at: string | null;
   role: "user" | "admin";
   is_demo: number;
   created_at: string;
   email: string | null;
   favorites: string[];
   must_change_password: number;
+}
+
+export interface WelcomePendingRow {
+  profile_id: string;
+  username: string;
+  full_name: string;
+  phone: string;
+  phone_display: string;
+  email: string | null;
+  created_at: string;
+  last_sent_at: string | null;
+}
+
+export interface WelcomeSendResult {
+  profile_id: string;
+  username: string;
+  full_name: string;
+  phone: string;
+  phone_display: string;
+  email: string | null;
+  link: string;
+  message: string;
+  sent_at: string;
+  whatsapp_digits: string;
 }
 
 export interface ResetPasswordResult {
@@ -503,7 +529,9 @@ export interface SettingsInput {
 export interface CreateUserInput {
   username: string;
   full_name: string;
-  phone: string;
+  phone_area?: string;
+  phone_number?: string;
+  phone?: string;
   email: string;
   password: string;
 }

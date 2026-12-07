@@ -342,6 +342,7 @@ input {
 }
 
 .kpi__label {
+  display: block;
   margin: 0;
   color: var(--muted);
   font-size: 11.5px;
@@ -350,6 +351,7 @@ input {
 }
 
 .kpi__value {
+  display: block;
   margin: 8px 0 2px;
   font-size: 29px;
   font-weight: 700;
@@ -362,6 +364,7 @@ input {
 }
 
 .kpi__hint {
+  display: block;
   margin: 0;
   color: var(--dim);
   font-size: 11.5px;
@@ -3151,4 +3154,27 @@ button.occ:focus-visible {
   .pilot-card__actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.kpi--clickable {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.kpi--clickable:hover,
+.kpi--clickable:focus-visible {
+  border-color: var(--line-strong);
+  outline: none;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-phone {
+  color: var(--muted);
+  font-size: 12px;
 }

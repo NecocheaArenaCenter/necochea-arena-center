@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, type TestDatabase } from "./helpers/test-db";
-import { normalizePhone } from "../lib/messages/phone.mjs";
+import {
+  formatPhoneDisplay,
+  normalizePhone,
+  normalizePhoneParts,
+  splitStoredPhone,
+} from "../lib/messages/phone.mjs";
 
 type ReservationMessage = {
   recipient_type: "organizer" | "player";
@@ -92,6 +97,56 @@ describe("F22 phone normalization", () => {
     expect(normalizePhone("")).toBeNull();
     expect(normalizePhone(null)).toBeNull();
     expect(normalizePhone(undefined)).toBeNull();
+  });
+});
+
+describe("F22b signup phone helpers", () => {
+  it("builds the stored value from an area code and a subscriber number", () => {
+    expect(normalizePhoneParts("2262", "217319")).toBe("+5492262217319");
+    expect(normalizePhoneParts("221", "1234567")).toBe("+5492211234567");
+    expect(normalizePhoneParts("11", "12345678")).toBe("+5491112345678");
+    expect(normalizePhoneParts(" 2262 ", "217-319")).toBe("+5492262217319");
+  });
+
+  it("rejects empty, short, long, zero-padded and filler parts", () => {
+    expect(normalizePhoneParts("", "")).toBeNull();
+    expect(normalizePhoneParts("2262", "12345")).toBeNull();
+    expect(normalizePhoneParts("12345", "12345")).toBeNull();
+    expect(normalizePhoneParts("011", "1234567")).toBeNull();
+    expect(normalizePhoneParts("00", "00000000")).toBeNull();
+    expect(normalizePhoneParts("11", "11111111")).toBeNull();
+    expect(normalizePhoneParts(undefined, "1234567")).toBeNull();
+  });
+
+  it("splits stored values back into area and number", () => {
+    expect(splitStoredPhone("+5492262217319")).toEqual({ area: "2262", number: "217319" });
+    expect(splitStoredPhone("+54 9 2262 217319")).toEqual({ area: "2262", number: "217319" });
+    expect(splitStoredPhone("54 9 2262 217319")).toEqual({ area: "2262", number: "217319" });
+    expect(splitStoredPhone("5492262217319")).toEqual({ area: "2262", number: "217319" });
+    expect(splitStoredPhone("+54 9 221 123-4567")).toEqual({ area: "221", number: "1234567" });
+    expect(splitStoredPhone("+54 9 11 1234-5678")).toEqual({ area: "11", number: "12345678" });
+    // Legacy local/trunk forms already stored in profiles.phone.
+    expect(splitStoredPhone("011 15 4444-5678")).toEqual({ area: "11", number: "44445678" });
+    expect(splitStoredPhone("0 221 15 123-4567")).toEqual({ area: "221", number: "1234567" });
+    expect(splitStoredPhone("9 11 1234 5678")).toEqual({ area: "11", number: "12345678" });
+  });
+
+  it("returns null when the national part is not 10 digits", () => {
+    expect(splitStoredPhone("")).toBeNull();
+    expect(splitStoredPhone("54922622173")).toBeNull();
+    expect(splitStoredPhone(null)).toBeNull();
+    expect(splitStoredPhone(undefined)).toBeNull();
+  });
+
+  it("round-trips the display format", () => {
+    expect(formatPhoneDisplay("+5492262217319")).toBe("+54 9 2262 217319");
+    expect(formatPhoneDisplay("+54 9 2262 217319")).toBe("+54 9 2262 217319");
+    expect(formatPhoneDisplay("5492262217319")).toBe("+54 9 2262 217319");
+  });
+
+  it("falls back to the original text when the value is unparseable", () => {
+    expect(formatPhoneDisplay("sin teléfono")).toBe("sin teléfono");
+    expect(formatPhoneDisplay(null)).toBe("");
   });
 });
 

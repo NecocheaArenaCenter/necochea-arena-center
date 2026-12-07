@@ -58,9 +58,10 @@ afterAll(() => {
 });
 
 describe("F15 message catalog seed", () => {
-  it("seeds the four templates with category, channel and placeholders", () => {
+  it("seeds the five templates with category, channel and placeholders", () => {
     const templates = admin.listMessageTemplates();
     expect(templates.map((template) => template.key).sort()).toEqual([
+      "bienvenida",
       "jugador",
       "olvido",
       "organizador",
@@ -73,6 +74,11 @@ describe("F15 message catalog seed", () => {
     expect(byKey.get("validacion")?.subject).toContain("Activá tu cuenta");
     expect(byKey.get("validacion")?.placeholders).toContain("nick");
     expect(byKey.get("validacion")?.placeholders).toContain("link");
+
+    expect(byKey.get("bienvenida")?.category).toBe("cuenta");
+    expect(byKey.get("bienvenida")?.channel).toBe("copy");
+    expect(byKey.get("bienvenida")?.placeholders).toContain("link");
+    expect(byKey.get("bienvenida")?.body).toContain("Creaste una cuenta");
 
     expect(byKey.get("olvido")?.channel).toBe("email");
     expect(byKey.get("olvido")?.subject).toContain("Recuperá tu contraseña");
@@ -101,7 +107,7 @@ describe("F15 message catalog seed", () => {
 
   it("only offers copy-capable templates as active reservation messages", () => {
     const templates = admin.listMessageTemplates().filter((template) => template.is_active === 1);
-    expect(templates).toHaveLength(4);
+    expect(templates).toHaveLength(5);
   });
 });
 
@@ -137,11 +143,12 @@ describe("F15 messages for a team of 2", () => {
     expect(body).toContain("10/02/2030");
   });
 
-  it("uses the singular organizer clause for the single invited player", () => {
+  it("drops the organizer clause when only the organizer and the recipient remain", () => {
     const body = payload.messages[1].body;
     expect(body).toContain("test_a");
-    expect(body).toContain("test_org");
-    expect(body).toContain("También va a estar test_org");
+    expect(body).toContain("por parte de test_org");
+    expect(body).not.toContain("También va a estar");
+    expect(body).not.toContain("También van a estar");
     expect(body).not.toContain("{otros_jugadores}");
   });
 });
@@ -183,19 +190,47 @@ describe("F15 messages for a team of 5 with guests", () => {
     expect(body).toContain("20.000");
   });
 
-  it("lists the organizer, the other player and the guests in a player message", () => {
+  it("lists the other player and the guests in a player message, excluding the organizer and self", () => {
     const body = payload.messages.find((message) => message.recipient_name === "test_a")!.body;
     expect(body).toContain("Buenos días test_a");
     expect(body).toContain("test_org");
     expect(body).toContain("test_b");
     expect(body).toContain("Pedro Invitado");
     expect(body).toContain("Lucia Sin Cuenta");
+    expect(body).toContain(
+      "por parte de test_org. También van a estar test_b, Pedro Invitado, Lucia Sin Cuenta."
+    );
+    expect(body).not.toContain("También van a estar test_org");
   });
 
   it("keeps the template placeholders fully replaced", () => {
     for (const message of payload.messages) {
       expect(message.body).not.toMatch(/\{[a-z_]+\}/);
     }
+  });
+});
+
+describe("F15 messages for a team of 3", () => {
+  let payload: ReservationMessagesPayload;
+
+  beforeAll(() => {
+    const reservation = create({
+      start: "22:00",
+      teamSize: 3,
+      teamPlayers: [
+        { kind: "registered", username: "test_a" },
+        { kind: "registered", username: "test_b" },
+      ],
+      boxes: ["B4", "B5", "B6"],
+    });
+    payload = admin.reservationMessages(reservation.id);
+  });
+
+  it("names only the other player in the singular clause", () => {
+    const body = payload.messages.find((message) => message.recipient_name === "test_a")!.body;
+    expect(body).toContain("También va a estar test_b");
+    expect(body).not.toContain("También va a estar test_org");
+    expect(body).not.toContain("También van a estar");
   });
 });
 

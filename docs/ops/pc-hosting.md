@@ -263,6 +263,24 @@ equivalente que soporte `.backup`/`VACUUM INTO`.
   de `cloudflared`, versión de Node y del repo.
 - **Fallo de backup:** alerta; un backup que no se probó no cuenta.
 
+### Backups y restore con el tooling del repo
+
+- **Comandos locales:** `npm run db:backup` crea el snapshot; `npm run db:restore-check -- <archivo>` hace el ensayo de restore.
+- **Origen:** `LIBSQL_URL` si empieza con `file:`; si no, `./data/nac.db`. Las URLs remotas (Turso/libSQL) se rechazan.
+- **Snapshot consistente:** `VACUUM INTO` sobre una conexión de solo lectura, así incluye el WAL sin copiar `nac.db` en caliente y sin escribir en la base viva.
+- **Destino:** `data/backups/nac-YYYYMMDD-HHmmss.db` (hora local); la carpeta está ignorada por Git.
+- **Retención:** 7 copias por defecto; se cambia con `--keep N` o `NAC_BACKUP_KEEP`. Solo se podan archivos con el patrón `nac-YYYYMMDD-HHmmss.db`.
+- **Verificación:** la copia debe pasar `PRAGMA integrity_check = ok` y tener al menos una fila en `schema_migrations`; si no, el comando falla con código distinto de cero.
+- **Restore dry-run:** copia el backup a un directorio temporal, verifica integridad y cuenta `schema_migrations` y `profiles`, borra la copia temporal y nunca sobrescribe `data/nac.db`.
+- **Off-site manual:** esta herramienta es local. Copiar los backups a un almacenamiento externo cifrado y programar la tarea nocturna sigue siendo manual/pendiente; la rotación 7/4/12 del runbook no la implementa este script.
+- **WAL:** no copiar solo `nac.db` con WAL activo; usar `db:backup` o `VACUUM INTO`.
+
+```powershell
+npm run db:backup
+npm run db:backup -- --keep 3
+npm run db:restore-check -- data\backups\nac-YYYYMMDD-HHmmss.db
+```
+
 Restore básico:
 
 ```powershell

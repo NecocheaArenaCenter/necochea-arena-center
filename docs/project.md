@@ -51,6 +51,8 @@ pagos.
 | `npm run build` | Crear la compilación de producción y verificar tipos durante el build. |
 | `npm run start` | Servir la compilación existente; ejecutar `npm run build` antes. |
 | `npm run db:setup` | Aplicar migraciones y cargar las semillas iniciales de SQLite/libSQL. |
+| `npm run db:backup` | Crear un snapshot SQLite local con retención (7 copias por defecto). |
+| `npm run db:restore-check -- <archivo>` | Ensayar un restore sobre una copia temporal, sin tocar la base viva. |
 | `npm run agent:register` | Registrar el agente piloto F19 (`--id`, `--display-name`, `--ip`) e imprimir su token de un solo uso. |
 
 Para desarrollo local, copiar `.env.example` a `.env.local`; `npm run dev` prepara automáticamente

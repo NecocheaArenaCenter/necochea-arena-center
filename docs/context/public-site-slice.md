@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.0
+version: 1.1
 ---
 
 # Public Site — Slice Generalities
@@ -24,7 +24,8 @@ sitio, pero su lógica vive en el slice de cuentas.
 
 ## Entry points
 
-- `app/page.tsx` — composición del Home y consumo de plataformas, juegos y tarifas simuladas.
+- `app/page.tsx` — composición del Home y consumo de plataformas, juegos y tarifas leídos de la
+  base de datos.
 - `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
 - `app/booking-calendar.tsx` — calendario mensual/diario, estados de muestra y formulario de
   reserva de prueba.
@@ -62,29 +63,35 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
 ## Conventions of this slice
 
 - Conservar navegación por anclas y jerarquía de secciones en escritorio y celular.
-- Las cartas obtienen su arte de `imagePath` en cada juego simulado; mantener los archivos locales
+- Las cartas obtienen su arte de `imagePath` en cada juego del catálogo; mantener los archivos locales
   en `public/images/games/`.
 - Usar `object-fit: cover` para llenar las cartas y conservar un encuadre centrado.
 - Los importes se formatean al renderizar; los datos fuente mantienen enteros en ARS.
 - Al reservar para un equipo, el primer box es el seleccionado; los restantes se asignan entre los
   libres del mismo lado para todas las horas pedidas.
-- Las reservas enviadas desde la interfaz son borradores de prueba y no se guardan; las tablas de
-  reserva ya existen, pero falta conectar el flujo transaccional.
+- Las reservas enviadas desde el formulario público son borradores de prueba en memoria y no se
+  guardan. El backend transaccional F1 ya existe (`lib/reservations/`, con claim atómico de
+  `reservation_slots`) y lo usa el panel local; el formulario público simplemente no está conectado
+  a él.
 - Las tarjetas de precio enlazan a la sección de reservas con el query `team`; el tamaño de equipo
   inicial debe permanecer entre 1 y 6 jugadores.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.
 
 ## Dependencies
 
-- **Upstream:** fixtures de juegos, plataformas y tarifas de `lib/mock-db/`.
+- **Upstream:** datos iniciales de juegos, plataformas y tarifas desde `lib/mock-db/seed.ts`; el
+  sitio los lee de la base mediante `lib/db/queries.ts`.
 - **Downstream:** `app/auth-dialog.tsx` abre el formulario de autenticación; el calendario consulta
   al servidor para conocer el rol antes de mostrar fechas pasadas.
 
 ## Known gaps & accepted debt
 
-- Las reservas creadas desde el formulario son temporales de esta sesión; aún no se guardan ni
-  disparan notificaciones.
-- Los perfiles sugeridos para invitar son ficticios; el autocompletado definitivo consultará
-  perfiles registrados reales.
-- Los juegos y precios de Home son fixtures en el código y aún no se editan desde un panel admin.
-- WhatsApp y redes sociales siguen pendientes de los datos de contacto reales.
+- Las reservas creadas desde el formulario público no se guardan ni disparan notificaciones.
+- El autocompletado de invitados ya consulta perfiles registrados reales: `getCalendarData`
+  (`lib/db/queries.ts`) lista `profiles` y la UI marca con `demo` los perfiles de demostración. El
+  formulario público sigue sin persistir la reserva.
+- Los juegos, plataformas y precios viven en la base (`games`, `platforms`, `pricing_tiers`) y se
+  editan desde el panel local en la pantalla Juegos; el seed solo carga los datos iniciales.
+- Dirección, horario, WhatsApp y redes se renderizan desde `site_contacts` y `site_settings`, y se
+  editan en la pantalla Contenido web del panel local. Los enlaces sociales solo aparecen cuando hay
+  valores cargados.

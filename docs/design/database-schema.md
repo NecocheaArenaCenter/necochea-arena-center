@@ -3,7 +3,7 @@ last_updated: 2026-12-07
 status: active
 description: Referencia completa del esquema SQLite/libSQL de NAC, ERD por dominio y revisión de diseño priorizada.
 tags: [design, base-de-datos, erd, sqlite, libsql, revision]
-version: 1.1
+version: 1.2
 doc_language: spanish
 ---
 
@@ -97,7 +97,7 @@ ruta de actualización de una base preexistente.
 | Cuentas reales | 0 (`auth_accounts` y `auth_sessions` vacías) |
 | Perfiles | 7 (todos `is_demo = 1`) |
 | Reservas | 4 (todas de fixture) |
-| `reservation_slots` | 13 filas, escritas solo por el seed |
+| `reservation_slots` | 13 filas en la foto; el seed las carga y el servicio F1 las escribe en runtime |
 
 ## 2. ERD
 
@@ -374,6 +374,11 @@ Estas tres tablas no tienen relaciones. `site_settings` es un singleton (`CHECK 
 Cada ficha indica propósito, claves, columnas, restricciones e índices, y quién la lee o escribe hoy.
 La columna "Uso" distingue lecturas de escrituras reales (`lib/` y `app/`) del seed
 (`scripts/setup-db.ts`). Si una tabla solo la escribe el seed, se dice explícitamente.
+
+> **Nota sobre «Uso» (2026-12-07).** Las notas de uso de las fichas y los hallazgos de §5 describen la
+> foto `0001`–`0002`. Las features posteriores (F1+) agregaron escrituras de runtime: `lib/reservations/`
+> crea reservas, jugadores, boxes y franjas de `reservation_slots` en una sola transacción. Ver el
+> estado de migraciones al inicio del documento.
 
 ### 3.1 Cuentas y autenticación
 
@@ -672,8 +677,9 @@ cascada.
 `payment_status` y `end_date` (0003).
 
 **Uso.** `getCalendarData` la lee completa (o desde hoy) y expone organizador e integrantes (C2); el
-seed inserta 4 filas. **No hay escritura de reservas en runtime**: el formulario público sigue siendo
-de prueba.
+seed inserta 4 filas. Desde F1, `lib/reservations/service.ts` (`createReservation`) escribe la reserva
+junto con jugadores, boxes y slots en una sola transacción, y el panel local (`admin/`) las crea. El
+formulario público sigue siendo de prueba y no persiste.
 
 #### `reservation_players`
 
@@ -733,10 +739,11 @@ disponibilidad futura necesitará un índice por `box_id` (o apoyarse en `reserv
 franja. No hay trigger que valide que el box pertenezca a `reservation_boxes` ni que `slot_start`
 caiga en la grilla; tampoco hay limpieza automática al cancelar.
 
-**Uso.** **Solo el seed la escribe** (13 filas); **ningún código de runtime la lee ni la escribe**.
-La disponibilidad que ve el calendario se calcula en el cliente a partir de `reservations` y
-`reservation_boxes`. Es la brecha funcional más importante entre el esquema y el comportamiento
-(hallazgo C3).
+**Uso.** El seed carga 13 filas. Desde F1, `lib/reservations/service.ts` inserta y borra estas franjas
+dentro de la transacción de `createReservation` (claim atómico: la violación de PK se traduce en
+`409`) y `lib/reservations/read.ts` (`getAvailability`) las lee. El calendario público todavía calcula
+la ocupación en el cliente a partir de `reservations` y `reservation_boxes`, sin usar
+`getAvailability`.
 
 #### `play_sessions`
 

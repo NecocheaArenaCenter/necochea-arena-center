@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-04
+last_updated: 2026-12-07
 status: active
 description: Referencia completa del esquema SQLite/libSQL de NAC, ERD por dominio y revisión de diseño priorizada.
 tags: [design, base-de-datos, erd, sqlite, libsql, revision]
-version: 1.0
+version: 1.1
 doc_language: spanish
 ---
 
@@ -28,6 +28,15 @@ migraciones ni el sitio. Las sugerencias son de diseño, para decidir antes de i
 
 Las cifras de filas corresponden a la base local con los fixtures cargados; no representan
 producción.
+
+> **Estado de migraciones (2026-12-07).** Este documento es una foto del esquema en `0001`–`0002`.
+> Los archivos aplicados hoy son trece: `0001_initial`, `0002_catalog_order`,
+> `0003_reservation_support`, `0004_guest_players`, `0005_user_area`, `0006_content_settings`,
+> `0007_expenses`, `0008_reservation_events`, `0009_password_reset`, `0010_message_templates`,
+> `0011_pc_agents`, `0012_password_reset_requests` y `0013_phone_welcome`. Las referencias del texto
+> del tipo "previsto en 0003/0004/…" y la tabla de §6 son del plan original y **no** coinciden con
+> esos archivos; hay que renumerar los ítems pendientes antes de implementarlos. Este documento no
+> se reescribió para reflejar cada migración posterior.
 
 ## 1. Resumen
 
@@ -82,7 +91,7 @@ ruta de actualización de una base preexistente.
 |---|---|
 | Tablas de dominio en `0001_initial.sql` | 21 |
 | Tablas totales en la base local | 22 (21 + `schema_migrations`) |
-| Migraciones aplicadas | 2 (`0001`, `0002`) |
+| Migraciones aplicadas | 2 al momento de la foto (`0001`, `0002`); 13 en la actualidad (ver estado arriba) |
 | Índices explícitos (`CREATE INDEX`) | 10 |
 | Índices implícitos | PK, `UNIQUE` y la clave `rowid` de las PK `INTEGER` |
 | Cuentas reales | 0 (`auth_accounts` y `auth_sessions` vacías) |
@@ -1065,6 +1074,10 @@ flag de visibilidad, no compartir tablas transaccionales.
 El plan de `docs/design/reservations-backend.md` (migraciones 0003-0011) cierra una parte de los
 hallazgos, pero **no todos**. Esta tabla separa lo que ya está planificado de lo que sigue siendo una
 decisión abierta.
+
+> **Números desfasados (2026-12-07).** La tabla conserva la numeración del plan original. Los
+> archivos `0004`–`0011` reales pertenecen a otras features (ver el estado de migraciones al inicio);
+> solo `0003_reservation_support` coincide y está aplicada. Las filas pendientes deben renumerarse.
 
 | Migración | Qué agrega | Hallazgos que toca | Fase | Estado |
 |---|---|---|---|---|

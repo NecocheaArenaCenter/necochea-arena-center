@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 status: active
 description: Diseño del backend de reservas: escritura, disponibilidad transaccional, estados, API, pagos, cierre diario y caché LAN.
 tags: [design, reservas, backend, api, pagos, cierre-diario]
-version: 1.2
+version: 1.3
 ---
 
 # Backend de reservas — Diseño
@@ -1145,6 +1145,21 @@ transferencia; con alias vacío, ocultar la opción.
 
 ## Plan de migraciones 0003+
 
+> **Estado real (2026-12-07).** Los archivos aplicados son `0001_initial` … `0013_phone_welcome`
+> (lista completa en [database-schema.md](database-schema.md)). Los números `0003`–`0011` de este
+> plan fueron consumidos por features posteriores: `0004_guest_players`, `0005_user_area`,
+> `0006_content_settings`, `0007_expenses`, `0008_reservation_events`, `0009_password_reset`,
+> `0010_message_templates`, `0011_pc_agents`, `0012_password_reset_requests` y
+> `0013_phone_welcome`. `0003_reservation_support.sql` **sí** implementó el rebuild de
+> `reservations` (`payment_method` con `mercadopago`, `visibility`, `end_date`, `payment_status`,
+> `extras_total_ars`, `final_amount_ars`, `payment_preference_id`, `confirmed_by/at`,
+> `confirmation_source`, `proof_reference`, `updated_at`) y `site_settings.transfer_alias`; no agregó
+> `cancelled_at`, `cancelled_by_profile_id`, `created_by_profile_id` ni `external_ref` del plan
+> original. Los ítems aún pendientes de este plan
+> (`api_tokens`, `payments`, `payment_events`, `refunds`, `reservation_extras`, `daily_closes`,
+> `reservation_status_events`, `no_show`, `pc_boxes.is_active`) deben **renumerarse** antes de
+> implementarse.
+
 Cada archivo se aplica por orden de nombre, se registra en `schema_migrations` y se parte por `;`.
 Evitar `;` dentro de literales y no usar `batch()` para el claim.
 
@@ -1179,4 +1194,5 @@ Evitar `;` dentro de literales y no usar `batch()` para el claim.
 | F5 | §3 (`no_show`) y §8 (auditoría/operación) | 0007–0010 |
 
 La numeración de esta tabla coincide con los encabezados del documento y con la tabla de
-trazabilidad de `docs/plan-phases.md`.
+trazabilidad de `docs/plan-phases.md`, pero es la del **plan original**: no coincide con los
+archivos de migración aplicados hoy (ver el estado real al inicio de §Plan de migraciones).

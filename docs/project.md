@@ -3,7 +3,7 @@ last_updated: 2026-12-07
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
-version: 1.0
+version: 1.1
 doc_language: spanish
 ---
 
@@ -13,8 +13,12 @@ doc_language: spanish
 
 Sitio web de Necochea Arena Center (NAC), construido como aplicación Next.js con catálogo,
 precios, cuenta de usuario y calendario. SQLite/libSQL persiste cuentas, sesiones, catálogo,
-favoritos, precios, PCs y fixtures de reservas. El formulario de reservas sigue siendo de prueba y
-no persiste solicitudes ni procesa pagos.
+favoritos, precios, PCs y reservas. Desde F1 el backend de reservas (`lib/reservations/`) calcula la
+disponibilidad en el servidor y persiste reservas con claim atómico de `reservation_slots` (una
+violación de PK se traduce en `409`), estados `pending_payment` → `reserved` → `occupied` →
+`completed`/`cancelled` y snapshots de precio; el panel local (`admin/`) crea las reservas reales.
+El formulario público de reservas sigue siendo una demostración: no persiste solicitudes ni procesa
+pagos.
 
 ## Technology Stack
 
@@ -30,10 +34,11 @@ no persiste solicitudes ni procesa pagos.
 
 | Slice | Description | Keywords | Entry points | Primary agents |
 |---|---|---|---|---|
-| Sitio público | Landing adaptable, catálogo, calendario mensual y diario simulado, precios y contacto. | home, landing, juegos, plataformas, calendario, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
+| Sitio público | Landing adaptable, catálogo, calendario mensual y diario de demostración del sitio público (sin persistencia), precios y contacto. | home, landing, juegos, plataformas, calendario, demo, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
 | Cuentas | Registro local, confirmación temporal, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
 | Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
-| Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `app/api/`, `lib/reservations/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
+| Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `lib/reservations/`, `admin/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
+| Control de PCs | Agente Go del piloto F19 (tray, auto-start), API LAN 3100 con token por agente, cadena de restauración VHDX abuelo/padre/hijo y runbooks de operación. | PC, agente, Go, tray, auto-start, LAN, token, VHDX, abuelo, padre, hijo, restore, runbook | `agent/`, `docs/design/pc-control.md`, `docs/ops/pc-hosting.md` | implementer, reviewer |
 | Documentación | Contexto técnico y mapa de navegación para personas y agentes. | docs, arquitectura, slice, onboarding, documentación | `docs/project.md`, `docs/context/` | documenter, reviewer |
 
 ## Commands
@@ -63,6 +68,7 @@ lib/mail/                    Envío transaccional por Resend
 lib/mock-db/                 Modelo tipado y fixtures de demostración del dominio NAC
 lib/booking/                 Utilidades puras del flujo de reservas (tamaño de equipo).
 db/migrations/               Esquema SQL de SQLite/libSQL
+admin/                       Programa local de administración (reservas, caja, mensajes y PCs)
 agent/                       Agente Go del piloto F19 (tray, auto-start) e instalador
 docs/context/                Mapas por slice y contexto técnico
 docs/project.md              Entrada técnica canónica para agentes

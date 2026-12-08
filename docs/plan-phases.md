@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-05
+last_updated: 2026-12-07
 status: active
 description: Plan por fases para persistir reservas, separar el programa de administración y montar la caché LAN de juegos.
 tags: [plan, reservas, admin, cache, fases]
-version: 1.3
+version: 1.4
 ---
 
 # Plan por fases — Reservas, administración y caché de juegos
@@ -23,9 +23,10 @@ alias configurable con comprobante por WhatsApp), API máquina-a-máquina para e
 reservas que cruzan medianoche creadas por admin, registro de extras en mostrador, cierre diario y la
 caché LAN de actualizaciones de juegos.
 
-**No incluye:** proveedor real de correo, notificaciones automáticas, API de WhatsApp o automatización
-`wa.me`, invitados sin cuenta NAC, reservas públicas que cruzan medianoche, `/admin` dentro del sitio
-como camino principal ni habilitar el registro público en producción. Ver
+**No incluye:** proveedor real de correo, notificaciones automáticas, API de WhatsApp o envío
+automático (F22 abre `wa.me` a mano), mensajes propios para invitados sin cuenta (se nombran en el
+texto), reservas públicas que cruzan medianoche, `/admin` dentro del sitio como camino principal ni
+habilitar el registro público en producción. Ver
 [No hacer todavía](#no-hacer-todavía-fuera-de-alcance).
 
 El contrato compartido con el diseño está congelado: programa de administración **separado** + API,
@@ -54,7 +55,8 @@ de juegos vive fuera de la base web.
 - Pago **dual**: MercadoPago online **o** transferencia manual a alias configurable con comprobante
   por WhatsApp; ninguno reemplaza al otro.
 - Monto = tier por hora × duración (1p 5.000 … 6p 24.000 ARS/hora); $20.000 = 5p × 1h.
-- Mensajes solo **copiar/pegar** con plantillas; sin API de WhatsApp ni `wa.me` en v1.
+- Mensajes solo **copiar/pegar** con plantillas; sin API de WhatsApp ni `wa.me` en v1. (v1.4: F22
+  habilitó enlaces `wa.me` manuales, sin API.)
 - Transferencia **sin TTL** bloqueando hasta confirmación/cancelación del admin; MP con TTL app-side
   de 30 min.
 - Confirmación manual de transferencia y alias en `site_settings.transfer_alias`.
@@ -69,6 +71,28 @@ de juegos vive fuera de la base web.
   **fallback/rollback**; la Opción C (híbrida) se rechaza.
 - Runbook operativo: [ops/pc-hosting.md](ops/pc-hosting.md).
 - F1 y F2 no cambian; F5 incorpora el despliegue, los backups y el cutover de la Opción A.
+
+## Cambios v1.4 (2026-12-07)
+
+- **F22 — Mensajes por reserva (commit `918240a`, rama `f22-messages-action`):** el admin suma la
+  acción **Mensajes** por reserva. Abre un modal con el mensaje del organizador y uno por jugador
+  registrado, generados desde las plantillas `organizador`/`jugador`, con apertura manual de
+  `wa.me`, **Copiar** como respaldo y contador de enviados de sesión. No hay API de WhatsApp ni
+  envío automático. Contrato y algoritmo en [design/messages.md](design/messages.md).
+- **F22b — Alta con teléfono y bienvenida asistida (commit `a2eb95a`, rama `f22b-welcome`):** el
+  alta pide teléfono con prefijo fijo `+54 9`, código de área (por ejemplo `2262`) y número sin el
+  `15`; se guarda canónico como `+549...` y el perfil queda pendiente (`profiles.phone_verified_at`
+  NULL). La activación emite `welcome_tokens` (solo SHA-256, un solo uso, TTL de siete días y
+  rotación al reenviar) y un administrador envía por WhatsApp el enlace
+  `/auth/callback?token=...` con la plantilla `bienvenida`. Migración `0013_phone_welcome.sql`.
+- **Gate de registro público:** sigue cerrado por decisión explícita del operador. Ya **no**
+  depende de un proveedor de correo: la activación es por teléfono + WhatsApp asistido (ver
+  [project.md](project.md), 2026-12-07). Un proveedor real de correo sigue **sin construir** y no
+  es requisito para levantar el gate.
+- **Numeración real de migraciones:** `0001`–`0013`; la lista vigente está en
+  [design/database-schema.md](design/database-schema.md). Las referencias `0003`–`0011` que aparecen
+  más abajo en las fases F1–F5 son del plan original y varias fueron consumidas por F5–F22; hay que
+  renumerar los ítems pendientes antes de implementarlos.
 
 ## Resumen de fases
 
@@ -147,12 +171,14 @@ estado de React y pasa a resolverse en el servidor.
   `app/booking-calendar.tsx` redirige a `init_point` (MP) o muestra el panel de transferencia, y deja
   de inventar `draftReservations`.
 - Flujo guiado por pago: `pending_payment → reserved` (webhook MP o confirmación admin) `→ occupied`
-  (opcional) `→ completed`; `cancelled` libera franjas. `no_show` queda diferido a 0009.
+  (opcional) `→ completed`; `cancelled` libera franjas. `no_show` queda diferido, sin número de
+  migración asignado.
 - Snapshots `hourly_price_ars` y `total_price_ars` tomados al crear; editar `pricing_tiers` no los
   reescribe.
-- Migraciones `0003_reservation_support.sql` (**rebuild** por CHECK de `payment_method`) y
-  `0005_payments_mercadopago.sql`. Se aplican con `npm run db:setup`, que ordena por nombre de archivo
-  y registra en `schema_migrations`.
+- Migración `0003_reservation_support.sql` (**rebuild** por CHECK de `payment_method`) y una
+  migración de pagos **pendiente de renumerar** (el plan original la llamaba
+  `0005_payments_mercadopago.sql`). Se aplican con `npm run db:setup`, que ordena por nombre de
+  archivo y registra en `schema_migrations`.
 
 **Criterios de salida**
 
@@ -199,7 +225,8 @@ principal.
   depende de que MP exponga notificaciones de movimientos (**por validar**).
 - El admin puede crear reservas con `visibility='internal'` y reservas que cruzan medianoche
   (`endDate`); el adaptador público rechaza ambas con `422`.
-- Tabla `api_tokens` (migración `0004_*.sql`) con `token_hash`, scopes, `created_at` y `revoked_at`.
+- Tabla `api_tokens` (migración pendiente de renumerar; `0004` ya está ocupado por
+  `0004_guest_players.sql`) con `token_hash`, scopes, `created_at` y `revoked_at`.
 - Cliente del admin separado con login propio de operador y manejo explícito del 409.
 - Contrato documentado de request/response y de errores (`401`, `403`, `409`, `422`).
 
@@ -243,7 +270,8 @@ transferencias confirmadas con evidencia best-effort (comprobante opcional), sin
   lo atribuido al día de negocio.
 - Regla de zona horaria explícita: `America/Argentina/Buenos_Aires`, fechas ISO `YYYY-MM-DD`, horas
   `HH:mm`.
-- Migración `0006_daily_close.sql` (usa las tablas de `0005`).
+- Migración de cierre diario **pendiente de renumerar** (el plan original la llamaba
+  `0006_daily_close.sql`; usaría las tablas de pagos).
 
 **Criterios de salida**
 
@@ -290,7 +318,8 @@ historial de estados, backups probados, monitoreo, túnel y migraciones seguras.
 **Entregables**
 
 - Auditoría de cambios de estado: quién, cuándo, de qué estado a cuál (tabla
-  `reservation_status_events`, migración `0007_*.sql`).
+  `reservation_status_events`, migración pendiente de renumerar; `0007` ya está ocupado por
+  `0007_expenses.sql`).
 - Backups de la base con restauración probada en un entorno limpio.
 - Despliegue en la PC del local (Opción A): Next.js + SQLite + Cloudflare Tunnel; Vercel/Turso queda
   como fallback/rollback.
@@ -300,8 +329,8 @@ historial de estados, backups probados, monitoreo, túnel y migraciones seguras.
 - Monitoreo mínimo: fallas del claim, errores 5xx de los endpoints, caída del cierre diario.
 - Procedimiento de migración segura: numeración nueva, aplicación por `npm run db:setup` y rollback
   documentado por migración.
-- Si se aprueba `no_show`, migración `0009` de rebuild de `reservations` para ampliar el CHECK
-  (SQLite no permite alterarlo in place). Mientras no se apruebe, no se declara.
+- Si se aprueba `no_show`, un rebuild de `reservations` para ampliar el CHECK (SQLite no permite
+  alterarlo in place), **pendiente de renumerar**. Mientras no se apruebe, no se declara.
 
 **Criterios de salida**
 
@@ -338,25 +367,29 @@ sección refieren a sus encabezados numerados y coinciden con la tabla de trazab
 | Fase | Secciones del diseño | Cambios de esquema |
 |---|---|---|
 | F0 | Contrato congelado (inicio del documento) y §10 (decisiones) | Ninguno. |
-| F1 | §1 (camino de escritura), §2 (disponibilidad/TTL), §3 (estados y payment_status), §4 (lectura/visibilidad), §6 (doble pago y plantillas) y §8 (mapa de tablas) | `0003_reservation_support.sql` (**rebuild** por CHECK de `payment_method`) y `0005_payments_mercadopago.sql`; reutiliza `reservation_slots` existente (PK `date, box_id, slot_start`). |
-| F2 | §5 (API máquina-a-máquina) | `0004_*.sql`: `api_tokens`. |
-| F3 | §6–§7 (pagos MP/transferencia, extras, cierre y conciliación) | `0006_daily_close.sql` (usa `0005`). |
+| F1 | §1 (camino de escritura), §2 (disponibilidad/TTL), §3 (estados y payment_status), §4 (lectura/visibilidad), §6 (doble pago y plantillas) y §8 (mapa de tablas) | `0003_reservation_support.sql` (**rebuild** por CHECK de `payment_method`) y migración de pagos pendiente de renumerar; reutiliza `reservation_slots` existente (PK `date, box_id, slot_start`). |
+| F2 | §5 (API máquina-a-máquina) | Migración pendiente de renumerar: `api_tokens`. |
+| F3 | §6–§7 (pagos MP/transferencia, extras, cierre y conciliación) | Migración de cierre diario pendiente de renumerar (usa las tablas de pagos). |
 | F4 | §9 (caché LAN); fuera de la base web. | Ninguno sobre la base del sitio. |
-| F5 | §3 (`no_show`) y §8 (auditoría/operación) | `0007_*.sql`–`0010_*.sql`: auditoría de estados; `reservation_boxes.player_profile_id` opcional; rebuild de `reservations` solo si `no_show` se aprueba; `pc_boxes.is_active` opcional. |
+| F5 | §3 (`no_show`) y §8 (auditoría/operación) | Migraciones pendientes de renumerar: auditoría de estados; `reservation_boxes.player_profile_id` opcional; rebuild de `reservations` solo si `no_show` se aprueba; `pc_boxes.is_active` opcional. |
 
 F5 se opera con el runbook [ops/pc-hosting.md](ops/pc-hosting.md) (Opción A, PC + Cloudflare Tunnel); no agrega esquema.
 
 Reglas de esquema que no cambian: las migraciones se aplican por orden de nombre de archivo,
 registradas en `schema_migrations`, cada archivo partido por `;` y ejecutado con
 `database.batch(statements, "write")` desde `scripts/setup-db.ts`. La próxima migración es
-`0003_*.sql`; no se reescriben las anteriores. `0003` incluye un **rebuild** de `reservations` para
+`0014_*.sql` (los archivos `0003`–`0013` ya están aplicados); no se reescriben las anteriores. `0003`
+incluye un **rebuild** de `reservations` para
 ampliar el CHECK de `payment_method`.
 
 ## No hacer todavía (fuera de alcance)
 
-- Proveedor real de correo y verificación de email en producción.
-- API de WhatsApp o automatización `wa.me`: los mensajes son copiar/pegar.
-- Invitados por nombre+teléfono: todos los jugadores son usuarios NAC registrados.
+- Proveedor real de correo y verificación de email en producción. No es un requisito para el gate
+  del registro (v1.4).
+- API de WhatsApp o envío automático: los mensajes se copian o se abren como enlaces `wa.me`
+  manuales (F22); no hay automatización.
+- Invitados por nombre+teléfono como destinatarios de mensajes: desde 0004 pueden integrar la
+  reserva, pero se nombran en el texto y no reciben mensaje propio.
 - Reservas **públicas** que cruzan medianoche (solo admin/API).
 - Automatización total de devoluciones: se usa la API de MP, pero la decisión y las excepciones son
   manuales según la política (j).
@@ -364,7 +397,8 @@ ampliar el CHECK de `payment_method`.
 - `/admin` dentro del sitio como camino principal: el admin es una app separada.
 - Sincronización automática de la caché de juegos (F4 es un servicio administrado, no sincronización
   programada).
-- Registro público de cuentas en producción hasta conectar el correo real.
+- Registro público de cuentas en producción: gate cerrado por decisión del operador; ya no depende
+  de conectar el correo real (v1.4).
 
 ## Decisiones resueltas (v1.2)
 
@@ -372,9 +406,9 @@ ampliar el CHECK de `payment_method`.
 |---|---|---|
 | 1 | Pago dual | MercadoPago online completo **y** transferencia manual con evidencia best-effort (comprobante opcional); ninguno reemplaza al otro. |
 | 2 | Monto | Tier por hora × duración; $20.000 = 5p × 1h. |
-| 3 | Mensajes | Solo copiar/pegar con plantillas; sin API de WhatsApp ni `wa.me` en v1. |
+| 3 | Mensajes | Solo copiar/pegar con plantillas; F22 agrega apertura manual de `wa.me`, sin API de WhatsApp. |
 | 4 | Holds | Transferencia **sin TTL** hasta confirmación/cancelación del admin; MP con TTL app-side de 30 min. |
-| 5 | Invitados | Usuarios NAC registrados (`is_demo=0`); sin invitado nombre+teléfono. |
+| 5 | Invitados | Usuarios NAC registrados (`is_demo=0`); desde 0004 un invitado puede integrar la reserva por nombre+teléfono, sin mensaje propio (v1.4). |
 | 6 | Alias | `site_settings.transfer_alias`; vacío = solo MercadoPago. |
 
 ## Decisiones abiertas (v1.2)

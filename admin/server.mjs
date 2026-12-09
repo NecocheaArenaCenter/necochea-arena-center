@@ -589,13 +589,15 @@ function isoDaysAgo(days) {
 function gamesAnalytics(days = 30) {
   const windowDays = Number.isInteger(days) && days >= 1 && days <= 365 ? days : 30;
   const since = isoDaysAgo(windowDays);
+  const until = todayISO();
   const totals = one(
     `SELECT COUNT(*) AS selections,
             COUNT(DISTINCT rg.reservation_id) AS reservations
        FROM reservation_games rg
        JOIN reservations r ON r.id = rg.reservation_id
-      WHERE r.status <> 'cancelled' AND r.date >= ?`,
-    since
+      WHERE r.status <> 'cancelled' AND r.date >= ? AND r.date <= ?`,
+    since,
+    until
   );
   const totalSelections = Number(totals.selections);
   const top = all(
@@ -604,11 +606,12 @@ function gamesAnalytics(days = 30) {
        FROM reservation_games rg
        JOIN reservations r ON r.id = rg.reservation_id
        LEFT JOIN games g ON g.id = rg.game_id
-      WHERE r.status <> 'cancelled' AND r.date >= ?
+      WHERE r.status <> 'cancelled' AND r.date >= ? AND r.date <= ?
       GROUP BY rg.game_id
       ORDER BY count DESC, title COLLATE NOCASE
       LIMIT 5`,
-    since
+    since,
+    until
   ).map((row) => ({
     game_id: row.game_id,
     title: row.title,
@@ -623,10 +626,11 @@ function gamesAnalytics(days = 30) {
           SELECT 1
             FROM reservation_games rg
             JOIN reservations r ON r.id = rg.reservation_id
-           WHERE rg.game_id = g.id AND r.status <> 'cancelled' AND r.date >= ?
+           WHERE rg.game_id = g.id AND r.status <> 'cancelled' AND r.date >= ? AND r.date <= ?
         )
       ORDER BY g.position, g.title`,
-    since
+    since,
+    until
   ).map((row) => ({ game_id: row.game_id, title: row.title }));
   const platformShare = all(
     `SELECT p.id AS platform_id, p.name AS name, COUNT(*) AS count
@@ -634,10 +638,11 @@ function gamesAnalytics(days = 30) {
        JOIN reservations r ON r.id = rg.reservation_id
        JOIN game_platforms gp ON gp.game_id = rg.game_id
        JOIN platforms p ON p.id = gp.platform_id
-      WHERE r.status <> 'cancelled' AND r.date >= ?
+      WHERE r.status <> 'cancelled' AND r.date >= ? AND r.date <= ?
       GROUP BY p.id
       ORDER BY count DESC, p.name`,
-    since
+    since,
+    until
   ).map((row) => ({
     platform_id: row.platform_id,
     name: row.name,
@@ -650,6 +655,7 @@ function gamesAnalytics(days = 30) {
   return {
     days: windowDays,
     since,
+    until,
     total_selections: totalSelections,
     total_reservations: Number(totals.reservations),
     top,

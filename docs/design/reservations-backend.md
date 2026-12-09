@@ -1223,7 +1223,7 @@ de alta, el precio, la disponibilidad, el control de PCs ni los flujos de WhatsA
 - **Lecturas.** `lib/reservations/read.ts` incluye `games` en las proyecciones públicas y el
   admin lo hace en `decorateReservation`. Los títulos se resuelven con JOIN a `games` (incluye
   archivados).
-- **Analítica.** `GET /api/analytics/games?days=30` (1 a 365 días) devuelve `days`, `since`,
+- **Analítica.** `GET /api/analytics/games?days=30` (1 a 365 días) devuelve `days`, `since`, `until`,
   `total_selections`, `total_reservations`, `top` (máximo 5), `zero` (activos sin reservas) y
   `platform_share` (join `game_platforms`/`platforms`). `share` se calcula sobre selecciones, así
   que un juego multi-plataforma puede aportar a más de una plataforma y la suma puede superar 1.

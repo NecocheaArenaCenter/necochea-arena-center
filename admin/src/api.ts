@@ -27,6 +27,7 @@ import type {
   PricingInput,
   PricingTier,
   Profile,
+  RecoveryLinkResult,
   ReservationMessagesPayload,
   ReservationRow,
   ReservationStatus,
@@ -122,6 +123,12 @@ export const fetchSettings = () => get<SiteSettings>("/api/settings");
 export const fetchMessageTemplates = () => get<MessageTemplate[]>("/api/messages");
 export const fetchReservationMessages = (id: string) =>
   get<ReservationMessagesPayload>(`/api/reservations/${encodeURIComponent(id)}/messages`);
+export const updateMessageTemplate = (key: string, body: string) =>
+  post<MessageTemplate>(`/api/messages/${encodeURIComponent(key)}`, { body });
+export const resetMessageTemplate = (key: string) =>
+  post<MessageTemplate>(`/api/messages/${encodeURIComponent(key)}/reset`, {});
+export const createRecoveryLink = (id: string) =>
+  post<RecoveryLinkResult>(`/api/users/${encodeURIComponent(id)}/recovery-link`, {});
 export const fetchAvailability = (
   date: string,
   start: string,

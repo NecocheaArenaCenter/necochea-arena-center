@@ -8,13 +8,11 @@ import { getDatabase } from "@/lib/db/client";
 import { createSession, getCurrentProfile } from "@/lib/auth/session";
 import {
   PASSWORD_RESET_COOKIE,
-  buildPasswordResetEmail,
   buildPasswordResetRequestState,
   completePasswordReset,
   createPasswordResetRequest,
   type PasswordResetRequestResult,
 } from "@/lib/auth/password-reset";
-import { sendMail } from "@/lib/mail/provider";
 
 export type ForgotPasswordState = {
   success?: string;
@@ -80,18 +78,11 @@ export async function requestPasswordResetAction(
     const database = getDatabase();
     result = await createPasswordResetRequest(database, identifier);
 
-    if (result.created && result.token && result.email) {
+    // WhatsApp-only dialogue: the request creates the one-time token, and in
+    // development the admin can open the link shown below. There is no email
+    // provider in the flow.
+    if (result.created && result.token) {
       realResetUrl = buildResetUrl(siteUrl, result.token);
-      const message = await buildPasswordResetEmail(database, {
-        nick: result.username ?? identifier,
-        resetUrl: realResetUrl,
-        siteUrl: siteUrl.origin,
-      });
-      await sendMail({
-        to: result.email,
-        subject: message.subject,
-        text: message.body,
-      });
     }
   } catch (error) {
     console.error("Password reset request failed.", error);
@@ -105,7 +96,7 @@ export async function requestPasswordResetAction(
   });
 }
 
-// The email link already opened a short-lived session and stored the raw token
+// The reset link already opened a short-lived session and stored the raw token
 // in an HttpOnly cookie. On success the reset cookie is removed and a full
 // session is issued.
 export async function completePasswordResetAction(

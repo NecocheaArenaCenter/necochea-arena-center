@@ -15,7 +15,7 @@ export const PASSWORD_RESET_TEMPLATE_KEY = "olvido";
 // rate-limited identifiers all get the exact same text so the response cannot
 // be used for account enumeration.
 export const PASSWORD_RESET_GENERIC_SUCCESS =
-  "Si la cuenta existe, te enviamos un enlace para restablecer la contraseña.";
+  "Si la cuenta existe, un administrador te va a enviar el enlace por WhatsApp.";
 
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX = 128;
@@ -24,7 +24,7 @@ const INVALID_TOKEN_ERROR = "El enlace no es válido o venció. Pedí uno nuevo.
 
 const FALLBACK_SUBJECT = "Recuperá tu contraseña de Necochea Arena Center";
 const FALLBACK_BODY =
-  "Hola {nick}, recibimos un pedido para recuperar tu contraseña. Usá este enlace: {nick_link}. Si no fuiste vos, ignorá este mensaje. Necochea Arena Center · {sitio}";
+  "Hola {nick}, recibimos un pedido para recuperar tu contraseña. Usá este enlace: {link}. Si no fuiste vos, ignorá este mensaje. Necochea Arena Center · {sitio}";
 
 export type PasswordResetRequestResult = {
   created: boolean;
@@ -74,7 +74,6 @@ export async function createPasswordResetRequest(
           FROM profiles p
           JOIN auth_accounts a ON a.profile_id = p.id
           WHERE p.is_demo = 0
-            AND a.email_verified_at IS NOT NULL
             AND (p.username = ? COLLATE NOCASE OR a.email = ? COLLATE NOCASE)
           LIMIT 1`,
     args: [normalized, normalized],
@@ -154,7 +153,6 @@ export async function validatePasswordResetToken(
           WHERE t.token_hash = ?
             AND t.used_at IS NULL
             AND t.expires_at > ?
-            AND a.email_verified_at IS NOT NULL
           LIMIT 1`,
     args: [hashToken(token), now.toISOString()],
   });
@@ -192,7 +190,7 @@ export async function completePasswordReset(
 
   try {
     const found = await transaction.execute({
-      sql: `SELECT t.id, t.account_id, t.expires_at, a.email_verified_at
+      sql: `SELECT t.id, t.account_id, t.expires_at
             FROM password_reset_tokens t
             JOIN auth_accounts a ON a.profile_id = t.account_id
             WHERE t.token_hash = ? AND t.used_at IS NULL
@@ -206,7 +204,6 @@ export async function completePasswordReset(
       !row ||
       typeof row.id !== "string" ||
       typeof row.account_id !== "string" ||
-      typeof row.email_verified_at !== "string" ||
       Number.isNaN(expiresAt) ||
       expiresAt <= now.getTime()
     ) {
@@ -262,7 +259,8 @@ export async function buildPasswordResetEmail(
 
   // Split/join keeps "$" sequences inside a nick from being read as replacement
   // patterns.
-  let body = template.split("{nick_link}").join(input.resetUrl);
+  let body = template.split("{link}").join(input.resetUrl);
+  body = body.split("{nick_link}").join(input.resetUrl);
   body = body.split("{nick}").join(input.nick);
   body = body.split("{sitio}").join(input.siteUrl);
 

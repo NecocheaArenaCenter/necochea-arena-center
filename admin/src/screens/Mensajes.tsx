@@ -1,5 +1,12 @@
 import { Fragment, useState } from "react";
-import { ApiError, fetchMessageTemplates, fetchSettings, updateSettings } from "../api";
+import {
+  ApiError,
+  fetchMessageTemplates,
+  fetchSettings,
+  resetMessageTemplate,
+  updateMessageTemplate,
+  updateSettings,
+} from "../api";
 import { CopyButton } from "../components/CopyButton";
 import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
@@ -41,8 +48,64 @@ function copyPayload(template: MessageTemplate): string {
   return template.body;
 }
 
-function TemplateCard({ template }: { template: MessageTemplate }) {
+function TemplateCard({
+  template,
+  onSaved,
+}: {
+  template: MessageTemplate;
+  onSaved: () => void;
+}) {
   const placeholders = parsePlaceholders(template.placeholders);
+  const allowed = template.allowed_placeholders ?? [];
+  const required = template.required_placeholders ?? [];
+  const [editing, setEditing] = useState(false);
+  const [body, setBody] = useState(template.body);
+  const [saving, setSaving] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  function startEditing() {
+    setBody(template.body);
+    setError(null);
+    setNotice(null);
+    setEditing(true);
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateMessageTemplate(template.key, body);
+      setBody(updated.body);
+      setEditing(false);
+      setNotice("Plantilla guardada.");
+      onSaved();
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function restore() {
+    setResetting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await resetMessageTemplate(template.key);
+      setBody(updated.body);
+      setEditing(false);
+      setNotice("Plantilla restaurada al valor por defecto.");
+      onSaved();
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setResetting(false);
+    }
+  }
+
   return (
     <article className="message-card">
       <header className="message-card__header">
@@ -61,7 +124,21 @@ function TemplateCard({ template }: { template: MessageTemplate }) {
           <span className="message-card__label">Asunto:</span> {template.subject}
         </p>
       ) : null}
-      <pre className="message-preview">{template.body}</pre>
+
+      {editing ? (
+        <label className="form-field">
+          <span className="form-field__label">Cuerpo de la plantilla</span>
+          <textarea
+            value={body}
+            rows={6}
+            maxLength={4000}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </label>
+      ) : (
+        <pre className="message-preview">{template.body}</pre>
+      )}
+
       <div className="chips">
         {placeholders.map((placeholder) => (
           <span key={placeholder} className="chip chip--muted">
@@ -69,7 +146,66 @@ function TemplateCard({ template }: { template: MessageTemplate }) {
           </span>
         ))}
       </div>
-      <CopyButton text={copyPayload(template)} />
+
+      <p className="form-hint">
+        Placeholders permitidos:{" "}
+        {allowed.length === 0
+          ? "ninguno"
+          : allowed
+              .map((placeholder) =>
+                required.includes(placeholder)
+                  ? "{" + placeholder + "}*"
+                  : "{" + placeholder + "}"
+              )
+              .join(" ")}
+        {required.length > 0 ? " · * obligatorio" : ""}
+      </p>
+
+      {error ? <div className="callout callout--error">{error}</div> : null}
+      {notice ? <div className="callout">{notice}</div> : null}
+
+      <div className="message-card__actions">
+        {editing ? (
+          <>
+            <button
+              type="button"
+              className="button button--sm button--primary"
+              onClick={save}
+              disabled={saving || resetting}
+            >
+              {saving ? "Guardando..." : "Guardar cambios"}
+            </button>
+            <button
+              type="button"
+              className="button button--sm"
+              onClick={() => setEditing(false)}
+              disabled={saving || resetting}
+            >
+              Cancelar
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="button button--sm"
+              onClick={startEditing}
+              disabled={resetting}
+            >
+              Editar
+            </button>
+            <button
+              type="button"
+              className="button button--sm button--ghost"
+              onClick={restore}
+              disabled={resetting}
+            >
+              {resetting ? "Restaurando..." : "Restaurar por defecto"}
+            </button>
+            <CopyButton text={copyPayload(template)} />
+          </>
+        )}
+      </div>
     </article>
   );
 }
@@ -172,14 +308,14 @@ export function Mensajes() {
         <Panel
           key={category}
           title={"Mensajes · " + (CATEGORY_LABELS[category] ?? category)}
-          subtitle="Plantillas de solo lectura: copiá el texto y pegalo en tu canal."
+          subtitle="Plantillas editables de WhatsApp: corregí el cuerpo, respetá los placeholders obligatorios y restaurá el valor por defecto cuando haga falta."
         >
           <div className="message-cards">
             {templates
               .filter((template) => template.category === category)
               .sort((a, b) => a.position - b.position)
               .map((template) => (
-                <TemplateCard key={template.id} template={template} />
+                <TemplateCard key={template.id} template={template} onSaved={reload} />
               ))}
           </div>
         </Panel>
@@ -188,7 +324,7 @@ export function Mensajes() {
       {!templatesState.loading && !templatesState.error && templates.length === 0 ? (
         <Panel title="Mensajes" subtitle="Catálogo vacío">
           <p className="panel__note">
-            No hay plantillas cargadas. Verificá que la migración 0010 esté aplicada (npm run
+            No hay plantillas cargadas. Verificá que las migraciones estén aplicadas (npm run
             db:setup).
           </p>
         </Panel>

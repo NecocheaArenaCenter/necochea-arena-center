@@ -49,7 +49,7 @@ export default function RequestPasswordResetForm({ notice }: RequestPasswordRese
             <input
               name="identifier"
               type="text"
-              placeholder="Tu nick o correo"
+              placeholder="Tu nick o correo (el enlace llega por WhatsApp)"
               autoComplete="username"
               maxLength={254}
               required
@@ -58,7 +58,7 @@ export default function RequestPasswordResetForm({ notice }: RequestPasswordRese
           </label>
 
           <button className="button button--primary auth-submit" type="submit" disabled={pending}>
-            {pending ? "Enviando..." : "Enviar enlace"}
+            {pending ? "Enviando..." : "Solicitar enlace"}
             {!pending && <span aria-hidden="true">↗</span>}
           </button>
         </form>

@@ -48,7 +48,8 @@ async function ForgotPasswordContent({ searchParams }: ForgotPasswordPageProps) 
           <div className="auth-card__heading">
             <h2 id="forgot-password-title">Recuperar contraseña</h2>
             <p>
-              Ingresá tu nick o correo y te enviaremos un enlace para elegir una contraseña nueva.
+              Ingresá tu nick o correo. Si la cuenta existe, un administrador te va a enviar
+              por WhatsApp un enlace para elegir una contraseña nueva.
             </p>
           </div>
           <RequestPasswordResetForm notice={notice} />

@@ -25,6 +25,24 @@ function normalizePhone(phone: string | null): string | null {
   return /^\d{11,15}$/.test(digits) ? digits : null;
 }
 
+function whatsappUrl(message: ReservationMessage): string | null {
+  const phone = normalizePhone(message.recipient_phone);
+  if (!phone) return null;
+  return "https://wa.me/" + phone + "?text=" + encodeURIComponent(message.body);
+}
+
+function recipientLabel(message: ReservationMessage): string {
+  return (
+    (message.recipient_type === "organizer" ? "Organizador" : "Jugador") +
+    " @@" +
+    message.recipient_name
+  );
+}
+
+function delay(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function MessageCard({
   message,
   sent,
@@ -36,7 +54,7 @@ function MessageCard({
 }) {
   const phone = normalizePhone(message.recipient_phone);
   const encodedBody = encodeURIComponent(message.body);
-  const recipientLabel =
+  const label =
     (message.recipient_type === "organizer" ? "Organizador" : "Jugador") +
     " · @" +
     message.recipient_name;
@@ -45,7 +63,7 @@ function MessageCard({
     <article className="message-card">
       <header className="message-card__header">
         <div>
-          <h4 className="message-card__title">{recipientLabel}</h4>
+          <h4 className="message-card__title">{label}</h4>
           <span className="message-card__phone">
             {phone ? "+" + phone : "Sin teléfono válido"}
           </span>
@@ -104,9 +122,13 @@ export function ReservationMessagesModal({
     [row.id]
   );
   const [sentKeys, setSentKeys] = useState<Set<string>>(() => new Set());
+  const [sending, setSending] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [copiedAll, setCopiedAll] = useState(false);
 
   const messages = data?.messages ?? [];
   const sentCount = messages.filter((message) => sentKeys.has(messageKey(message))).length;
+  const reachable = messages.filter((message) => whatsappUrl(message) !== null);
 
   function toggleSent(key: string) {
     setSentKeys((previous) => {
@@ -115,6 +137,55 @@ export function ReservationMessagesModal({
       else next.add(key);
       return next;
     });
+  }
+
+  function markAllSent() {
+    setSentKeys(new Set(messages.map((message) => messageKey(message))));
+  }
+
+  async function copyAll() {
+    const text = messages
+      .map(
+        (message) =>
+          recipientLabel(message) +
+          "\n" +
+          (normalizePhone(message.recipient_phone) ?? "sin teléfono") +
+          "\n" +
+          message.body
+      )
+      .join("\n\n---\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedAll(true);
+    } catch {
+      setCopiedAll(false);
+    }
+  }
+
+  /**
+   * Best-effort sequential queue: opens each wa.me link in a new tab with a
+   * short gap. Browsers usually allow only the first tab opened from the click
+   * gesture, so the UI records whichever tabs actually opened and offers the
+   * copy / mark-all fallback when popups are blocked. There is no WhatsApp API.
+   */
+  async function sendAll() {
+    if (reachable.length === 0) return;
+    setSending(true);
+    setBlocked(false);
+    for (const message of reachable) {
+      const url = whatsappUrl(message);
+      if (!url) continue;
+      const opened = window.open(url, "_blank");
+      if (opened) {
+        opened.opener = null;
+        const key = messageKey(message);
+        setSentKeys((previous) => new Set(previous).add(key));
+      } else {
+        setBlocked(true);
+      }
+      await delay(700);
+    }
+    setSending(false);
   }
 
   const subtitle =
@@ -147,10 +218,32 @@ export function ReservationMessagesModal({
         <div className="reservation-messages reservation-messages--modal">
           <div className="reservation-messages__header">
             <span className="roster-panel__title">Mensajes para enviar</span>
-            <span className="detail-muted">
-              {data.messages.length} mensajes · los invitados sin cuenta no reciben mensaje
-            </span>
+            <div className="message-card__actions">
+              <button
+                type="button"
+                className="button button--sm button--primary"
+                onClick={sendAll}
+                disabled={sending || reachable.length === 0}
+              >
+                {sending ? "Enviando..." : "Enviar todos"}
+              </button>
+              <button type="button" className="button button--sm" onClick={copyAll}>
+                {copiedAll ? "Copiados ✓" : "Copiar todos"}
+              </button>
+              <button type="button" className="button button--sm" onClick={markAllSent}>
+                Marcar todos como enviados
+              </button>
+            </div>
           </div>
+          <span className="detail-muted">
+            {data.messages.length} mensajes · los invitados sin cuenta no reciben mensaje
+          </span>
+          {blocked ? (
+            <div className="callout callout--warn">
+              El navegador bloqueó algunas pestañas de WhatsApp. Probá con "Copiar todos" o
+              marcá los mensajes como enviados a mano.
+            </div>
+          ) : null}
           {data.guest_names.length > 0 ? (
             <p className="form-hint">
               Invitados incluidos en el texto pero sin mensaje propio:{" "}

@@ -168,7 +168,7 @@ describe("F21 password reset core", () => {
     expect(await tokenRows(context.db, byEmail.profileId)).toHaveLength(1);
   });
 
-  it("does not create rows for unknown or unverified accounts", async () => {
+  it("does not create rows for unknown accounts but allows unverified ones (email is contact only)", async () => {
     const before = await context.db.execute({
       sql: "SELECT COUNT(*) AS total FROM password_reset_tokens",
     });
@@ -179,13 +179,13 @@ describe("F21 password reset core", () => {
 
     const unverified = await createAccount(context.db, { verified: false });
     const unverifiedResult = await createPasswordResetRequest(context.db, unverified.username);
-    expect(unverifiedResult.created).toBe(false);
-    expect(await tokenRows(context.db, unverified.profileId)).toHaveLength(0);
+    expect(unverifiedResult.created).toBe(true);
+    expect(await tokenRows(context.db, unverified.profileId)).toHaveLength(1);
 
     const after = await context.db.execute({
       sql: "SELECT COUNT(*) AS total FROM password_reset_tokens",
     });
-    expect(Number(after.rows[0]?.total ?? 0)).toBe(beforeCount);
+    expect(Number(after.rows[0]?.total ?? 0)).toBe(beforeCount + 1);
   });
 
   it("invalidates the previous unused token when a new one is issued", async () => {
@@ -412,6 +412,7 @@ describe("F21 password reset core", () => {
     expect(message.body.includes("https://nac.example/recuperar/abc123")).toBe(true);
     expect(message.body.includes("https://nac.example")).toBe(true);
     expect(message.body.includes("{nick}")).toBe(false);
+    expect(message.body.includes("{link}")).toBe(false);
     expect(message.body.includes("{nick_link}")).toBe(false);
     expect(message.body.includes("{sitio}")).toBe(false);
   });
@@ -489,8 +490,9 @@ describe("F21 source wiring", () => {
     expect(actions.includes("buildPasswordResetRequestState")).toBe(true);
     expect(actions.includes("decoyResetUrl")).toBe(true);
     expect(actions.includes("createPasswordResetRequest")).toBe(true);
-    expect(actions.includes("buildPasswordResetEmail")).toBe(true);
-    expect(actions.includes("sendMail")).toBe(true);
+    expect(actions.includes("sendMail")).toBe(false);
+    expect(actions.includes("buildResetUrl")).toBe(true);
+    expect(actions.includes("WhatsApp-only")).toBe(true);
     expect(actions.includes("PASSWORD_RESET_COOKIE")).toBe(true);
     expect(actions.includes('redirect("/?cuenta=perfil")')).toBe(true);
     expect(actions.includes("expectedProfileId: profile.id")).toBe(true);

@@ -547,10 +547,14 @@ export interface MessageTemplate {
   subject: string | null;
   body: string;
   placeholders: string;
+  allowed_placeholders: string[];
+  required_placeholders: string[];
   is_active: number;
   position: number;
   updated_at: string;
 }
+
+export type RecoveryLinkResult = WelcomeSendResult;
 
 export interface ReservationMessage {
   recipient_type: "organizer" | "player";

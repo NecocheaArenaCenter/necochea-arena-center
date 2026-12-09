@@ -58,38 +58,38 @@ afterAll(() => {
 });
 
 describe("F15 message catalog seed", () => {
-  it("seeds the five templates with category, channel and placeholders", () => {
+  it("seeds the four active templates with category, channel and placeholders", () => {
     const templates = admin.listMessageTemplates();
+    // validacion is retired by migration 0014 (the row stays, is_active = 0).
     expect(templates.map((template) => template.key).sort()).toEqual([
       "bienvenida",
       "jugador",
       "olvido",
       "organizador",
-      "validacion",
     ]);
 
     const byKey = new Map(templates.map((template) => [template.key, template]));
-    expect(byKey.get("validacion")?.category).toBe("cuenta");
-    expect(byKey.get("validacion")?.channel).toBe("email");
-    expect(byKey.get("validacion")?.subject).toContain("Activá tu cuenta");
-    expect(byKey.get("validacion")?.placeholders).toContain("nick");
-    expect(byKey.get("validacion")?.placeholders).toContain("link");
+    expect(byKey.has("validacion")).toBe(false);
 
     expect(byKey.get("bienvenida")?.category).toBe("cuenta");
     expect(byKey.get("bienvenida")?.channel).toBe("copy");
+    expect(byKey.get("bienvenida")?.placeholders).toContain("nick");
     expect(byKey.get("bienvenida")?.placeholders).toContain("link");
+    expect(byKey.get("bienvenida")?.placeholders).toContain("sitio");
     expect(byKey.get("bienvenida")?.body).toContain("Creaste una cuenta");
 
-    expect(byKey.get("olvido")?.channel).toBe("email");
-    expect(byKey.get("olvido")?.subject).toContain("Recuperá tu contraseña");
-    expect(byKey.get("olvido")?.placeholders).toContain("nick_link");
+    expect(byKey.get("olvido")?.channel).toBe("copy");
+    expect(byKey.get("olvido")?.subject).toBeNull();
+    expect(byKey.get("olvido")?.placeholders).toContain("link");
     expect(byKey.get("olvido")?.placeholders).toContain("sitio");
+    expect(byKey.get("olvido")?.body).toContain("{link}");
 
     expect(byKey.get("organizador")?.category).toBe("reservas");
     expect(byKey.get("organizador")?.channel).toBe("copy");
     expect(byKey.get("organizador")?.subject).toBeNull();
     for (const placeholder of [
       "organizador",
+      "bloque_jugadores",
       "lista_jugadores",
       "fecha",
       "hora",
@@ -100,14 +100,14 @@ describe("F15 message catalog seed", () => {
     }
 
     expect(byKey.get("jugador")?.channel).toBe("copy");
-    for (const placeholder of ["invitado", "organizador", "otros_jugadores", "fecha", "hora"]) {
+    for (const placeholder of ["invitado", "organizador", "bloque_otros", "otros_jugadores", "fecha", "hora"]) {
       expect(byKey.get("jugador")?.placeholders).toContain(placeholder);
     }
   });
 
   it("only offers copy-capable templates as active reservation messages", () => {
     const templates = admin.listMessageTemplates().filter((template) => template.is_active === 1);
-    expect(templates).toHaveLength(5);
+    expect(templates).toHaveLength(4);
   });
 });
 

@@ -5,7 +5,7 @@
 // 127.0.0.1. F19 adds a separate LAN listener on 0.0.0.0:3100 for the pilot
 // agent (it is the only network surface the gaming PC can reach); never expose
 // the loopback admin API on a network.
-import { randomBytes, randomUUID, scryptSync } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,12 @@ import {
   CONTIGUITY_WARNING,
 } from "../lib/reservations/allocation.mjs";
 import { generateReservationMessages } from "../lib/messages/generation.mjs";
+import {
+  RECOVERY_FALLBACK_BODY,
+  TEMPLATE_DEFINITIONS,
+  renderTemplate,
+  validateTemplateBody,
+} from "../lib/messages/templates.mjs";
 import { normalizePhone, normalizePhoneParts, formatPhoneDisplay } from "../lib/messages/phone.mjs";
 import {
   createWelcomeToken,
@@ -919,7 +925,11 @@ function sendWelcomeRecord(id) {
   );
   const welcome = createWelcomeToken();
   const link = buildWelcomeLink(resolveSiteUrl(), welcome.token);
-  const message = renderWelcomeBody(template?.body, link);
+  const siteUrl = resolveSiteUrl();
+  const message = renderWelcomeBody(template?.body, link, {
+    nick: profile.username,
+    siteUrl,
+  });
   const sentAt = nowIso();
   withWriteTransaction(() => {
     // Resend rotates: any still-unused token for this profile is invalidated.
@@ -2014,14 +2024,139 @@ function settingsRow() {
   return settings;
 }
 
+function enrichMessageTemplate(row) {
+  const definition = TEMPLATE_DEFINITIONS[row.key] ?? null;
+  return {
+    ...row,
+    allowed_placeholders: definition ? [...definition.allowed] : [],
+    required_placeholders: definition ? [...definition.required] : [],
+  };
+}
+
 function listMessageTemplates() {
   return all(
     `SELECT id, key, category, name, channel, subject, body, placeholders, is_active, position,
             updated_at
        FROM message_templates
+      WHERE is_active = 1
       ORDER BY CASE category WHEN 'cuenta' THEN 0 WHEN 'reservas' THEN 1 ELSE 2 END,
                position, key`
+  ).map(enrichMessageTemplate);
+}
+
+function messageTemplateByKey(key) {
+  return one(
+    `SELECT id, key, category, name, channel, subject, body, placeholders, is_active, position,
+            updated_at
+       FROM message_templates
+      WHERE key = ?
+      LIMIT 1`,
+    key
   );
+}
+
+function updateMessageTemplateRecord(key, body) {
+  const existing = messageTemplateByKey(key);
+  if (!existing || Number(existing.is_active) !== 1) {
+    fail(404, "No existe la plantilla.");
+  }
+  const definition = TEMPLATE_DEFINITIONS[key];
+  if (!definition) fail(400, "Esa plantilla no se puede editar.");
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    fail(400, "El cuerpo debe ser un objeto JSON.");
+  }
+  const validation = validateTemplateBody(key, body.body);
+  if (!validation.ok) fail(400, validation.error, { body: validation.error });
+
+  run(
+    "UPDATE message_templates SET body = ?, placeholders = ?, updated_at = ? WHERE key = ?",
+    validation.body,
+    JSON.stringify(validation.placeholders),
+    nowIso(),
+    key
+  );
+  return enrichMessageTemplate(messageTemplateByKey(key));
+}
+
+function resetMessageTemplateRecord(key) {
+  const definition = TEMPLATE_DEFINITIONS[key];
+  if (!definition) fail(404, "No existe la plantilla.");
+  const existing = messageTemplateByKey(key);
+  if (!existing) fail(404, "No existe la plantilla.");
+
+  run(
+    `UPDATE message_templates
+        SET category = ?, name = ?, channel = ?, subject = ?, body = ?, placeholders = ?,
+            is_active = 1, position = ?, updated_at = ?
+      WHERE key = ?`,
+    definition.category,
+    definition.name,
+    definition.channel,
+    definition.subject,
+    definition.body,
+    JSON.stringify(definition.allowed),
+    definition.position,
+    nowIso(),
+    key
+  );
+  return enrichMessageTemplate(messageTemplateByKey(key));
+}
+
+function createRecoveryLinkRecord(id) {
+  const profile = one(
+    `SELECT p.id, p.username, p.full_name, p.phone, p.is_demo, a.email
+       FROM profiles p
+       JOIN auth_accounts a ON a.profile_id = p.id
+      WHERE p.id = ?`,
+    id
+  );
+  if (!profile || Number(profile.is_demo) !== 0) fail(404, "No existe el usuario.");
+
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const createdAt = nowIso();
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  withWriteTransaction(() => {
+    run(
+      "UPDATE password_reset_tokens SET used_at = ? WHERE account_id = ? AND used_at IS NULL",
+      createdAt,
+      id
+    );
+    run(
+      `INSERT INTO password_reset_tokens
+         (id, account_id, token_hash, expires_at, used_at, created_at)
+       VALUES (?, ?, ?, ?, NULL, ?)`,
+      randomUUID(),
+      id,
+      tokenHash,
+      expiresAt,
+      createdAt
+    );
+  });
+
+  const siteUrl = resolveSiteUrl();
+  const link = new URL("/recuperar/" + encodeURIComponent(token), siteUrl).toString();
+  const template = one(
+    "SELECT body FROM message_templates WHERE key = 'olvido' AND is_active = 1 LIMIT 1"
+  );
+  const message = renderTemplate(template?.body || RECOVERY_FALLBACK_BODY, {
+    nick: profile.username,
+    link,
+    sitio: siteUrl,
+  });
+  const contact = normalizePhone(profile.phone);
+  return {
+    profile_id: id,
+    username: profile.username,
+    full_name: profile.full_name,
+    phone: profile.phone,
+    phone_display: formatPhoneDisplay(profile.phone),
+    email: profile.email ?? null,
+    link,
+    message,
+    sent_at: createdAt,
+    whatsapp_digits: contact ?? "",
+  };
 }
 
 function reservationMessages(id) {
@@ -3328,6 +3463,24 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const recoveryLinkMatch = /^\/api\/users\/([^/]+)\/recovery-link$/.exec(pathname);
+  if (recoveryLinkMatch) {
+    sendJson(response, 200, createRecoveryLinkRecord(routeId(recoveryLinkMatch[1])));
+    return;
+  }
+
+  const templateResetMatch = /^\/api\/messages\/([^/]+)\/reset$/.exec(pathname);
+  if (templateResetMatch) {
+    sendJson(response, 200, resetMessageTemplateRecord(routeId(templateResetMatch[1])));
+    return;
+  }
+
+  const templateUpdateMatch = /^\/api\/messages\/([^/]+)$/.exec(pathname);
+  if (templateUpdateMatch) {
+    sendJson(response, 200, updateMessageTemplateRecord(routeId(templateUpdateMatch[1]), body));
+    return;
+  }
+
   const welcomeSendMatch = /^\/api\/welcome\/([^/]+)\/send$/.exec(pathname);
   if (welcomeSendMatch) {
     sendJson(response, 200, sendWelcomeRecord(routeId(welcomeSendMatch[1])));
@@ -3805,6 +3958,9 @@ export {
   deleteExpenseRecord,
   updateSettingsRecord,
   listMessageTemplates,
+  updateMessageTemplateRecord,
+  resetMessageTemplateRecord,
+  createRecoveryLinkRecord,
   reservationMessages,
   createUserRecord,
   listProfiles,

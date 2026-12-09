@@ -5,6 +5,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
 import { ResetPasswordModal } from "../components/ResetPasswordModal";
+import { RecoveryLinkModal } from "../components/RecoveryLinkModal";
 import { shortDate } from "../format";
 import type { Profile } from "../types";
 import { useApi } from "../useApi";
@@ -14,6 +15,7 @@ export function Users() {
   const { data, loading, error } = useApi(fetchProfiles, [reloadKey]);
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState<Profile | null>(null);
+  const [recovering, setRecovering] = useState<Profile | null>(null);
   const profiles = data ?? [];
   const admins = profiles.filter((profile) => profile.role === "admin").length;
 
@@ -76,6 +78,13 @@ export function Users() {
                         >
                           Resetear contraseña
                         </button>
+                        <button
+                          type="button"
+                          className="button button--ghost button--sm"
+                          onClick={() => setRecovering(profile)}
+                        >
+                          Enviar recuperación
+                        </button>
                         {profile.must_change_password === 1 ? (
                           <span className="chip chip--warn">cambio pendiente</span>
                         ) : null}
@@ -106,6 +115,10 @@ export function Users() {
             setReloadKey((value) => value + 1);
           }}
         />
+      ) : null}
+
+      {recovering ? (
+        <RecoveryLinkModal profile={recovering} onClose={() => setRecovering(null)} />
       ) : null}
 
       {resetting ? (

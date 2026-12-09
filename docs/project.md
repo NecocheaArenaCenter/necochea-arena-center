@@ -35,7 +35,7 @@ pagos.
 | Slice | Description | Keywords | Entry points | Primary agents |
 |---|---|---|---|---|
 | Sitio público | Landing adaptable, catálogo, calendario mensual y diario de demostración del sitio público (sin persistencia), precios y contacto. | home, landing, juegos, plataformas, calendario, demo, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
-| Cuentas | Registro local, confirmación temporal, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
+| Cuentas | Registro local, activación por WhatsApp, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
 | Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
 | Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `lib/reservations/`, `admin/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
 | Control de PCs | Agente Go del piloto F19 (tray, auto-start), API LAN 3100 con token por agente, cadena de restauración VHDX abuelo/padre/hijo y runbooks de operación. | PC, agente, Go, tray, auto-start, LAN, token, VHDX, abuelo, padre, hijo, restore, runbook | `agent/`, `docs/design/pc-control.md`, `docs/ops/pc-hosting.md` | implementer, reviewer |
@@ -80,9 +80,9 @@ docs/project.md              Entrada técnica canónica para agentes
 - Las contraseñas se almacenan como hashes scrypt; los perfiles demo no tienen credenciales.
 - Un reset administrativo genera una contraseña temporal de un solo uso y marca `must_change_password`;
   el usuario debe elegir una nueva antes de volver a la cuenta.
-- La recuperación de contraseña es autoservicio: tokens de un solo uso guardados como SHA-256 con
-  60 min de vigencia, respuestas genéricas, revocación de sesiones y, en desarrollo, el enlace local
-  visible mientras no exista proveedor/dominio de correo.
+- La recuperación de contraseña es asistida por WhatsApp: tokens de un solo uso guardados como
+  SHA-256 con 60 min de vigencia, respuestas genéricas y revocación de sesiones. El admin genera el
+  enlace y lo envía desde el panel; no se asume proveedor de correo.
 - Los importes de dominio se guardan como números enteros en pesos argentinos, sin formato
   localizado dentro de los datos.
 - Una reserva de equipo ocupa un box por integrante durante todo el intervalo reservado.

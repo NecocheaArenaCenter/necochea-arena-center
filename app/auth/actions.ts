@@ -179,7 +179,7 @@ export async function signInAction(
   let mustChangePassword = false;
   try {
     const result = await getDatabase().execute({
-      sql: `SELECT p.id, a.password_hash, a.email_verified_at, a.must_change_password
+      sql: `SELECT p.id, a.password_hash, p.phone_verified_at, a.must_change_password
             FROM profiles p
             JOIN auth_accounts a ON a.profile_id = p.id
             WHERE p.is_demo = 0 AND
@@ -196,7 +196,9 @@ export async function signInAction(
     ) {
       return { error: "El nick o el correo electrónico no son correctos." };
     }
-    if (account.email_verified_at === null) {
+    // Email is a contact field only: access depends on the assisted WhatsApp
+    // activation (phone_verified_at), not on an email confirmation.
+    if (account.phone_verified_at === null) {
       return {
         error:
           "Primero activá tu cuenta desde el enlace de bienvenida que te enviamos por WhatsApp.",

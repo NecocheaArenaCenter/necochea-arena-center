@@ -6,6 +6,7 @@ import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
 import { ResetPasswordModal } from "../components/ResetPasswordModal";
 import { RecoveryLinkModal } from "../components/RecoveryLinkModal";
+import { UserDetailModal } from "../components/UserDetailModal";
 import { shortDate } from "../format";
 import type { Profile } from "../types";
 import { useApi } from "../useApi";
@@ -14,10 +15,21 @@ export function Users() {
   const [reloadKey, setReloadKey] = useState(0);
   const { data, loading, error } = useApi(fetchProfiles, [reloadKey]);
   const [creating, setCreating] = useState(false);
+  const [detail, setDetail] = useState<Profile | null>(null);
   const [resetting, setResetting] = useState<Profile | null>(null);
   const [recovering, setRecovering] = useState<Profile | null>(null);
   const profiles = data ?? [];
   const admins = profiles.filter((profile) => profile.role === "admin").length;
+
+  function openReset(profile: Profile) {
+    setDetail(null);
+    setResetting(profile);
+  }
+
+  function openRecover(profile: Profile) {
+    setDetail(null);
+    setRecovering(profile);
+  }
 
   return (
     <Panel
@@ -47,8 +59,8 @@ export function Users() {
                   <th>Correo</th>
                   <th>Teléfono</th>
                   <th>Contraseña</th>
-                  <th>Favoritos</th>
                   <th>Alta</th>
+                  <th aria-label="Detalle" />
                 </tr>
               </thead>
               <tbody>
@@ -56,7 +68,13 @@ export function Users() {
                   <tr key={profile.id}>
                     <td>
                       <div className="user-cell">
-                        <span className="table__primary">@{profile.username}</span>
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => setDetail(profile)}
+                        >
+                          @{profile.username}
+                        </button>
                         {profile.role === "admin" ? (
                           <span className="chip chip--accent">Admin</span>
                         ) : null}
@@ -66,34 +84,32 @@ export function Users() {
                       </div>
                     </td>
                     <td>{profile.full_name}</td>
-                    <td className="table__nowrap">{profile.email ?? "—"}</td>
+                    <td className="table__nowrap">{profile.email ?? "-"}</td>
                     <td className="table__nowrap">{profile.phone_display}</td>
                     <td>
                       <div className="password-cell">
-                        <span className="password-mask">••••••••</span>
-                        <button
-                          type="button"
-                          className="button button--ghost button--sm"
-                          onClick={() => setResetting(profile)}
-                        >
-                          Resetear contraseña
-                        </button>
-                        <button
-                          type="button"
-                          className="button button--ghost button--sm"
-                          onClick={() => setRecovering(profile)}
-                        >
-                          Enviar recuperación
-                        </button>
+                        {profile.is_demo === 1 || profile.email === null ? (
+                          <span className="detail-muted">Sin contraseña</span>
+                        ) : (
+                          <span className="password-mask">
+                            {"\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"}
+                          </span>
+                        )}
                         {profile.must_change_password === 1 ? (
                           <span className="chip chip--warn">cambio pendiente</span>
                         ) : null}
                       </div>
                     </td>
-                    <td className="favorites-cell">
-                      {(profile.favorites ?? []).length > 0 ? (profile.favorites ?? []).join(", ") : "—"}
-                    </td>
                     <td className="table__nowrap">{shortDate(profile.created_at.slice(0, 10))}</td>
+                    <td className="table__nowrap">
+                      <button
+                        type="button"
+                        className="button button--ghost button--sm"
+                        onClick={() => setDetail(profile)}
+                      >
+                        Ver detalle
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -102,10 +118,20 @@ export function Users() {
         )
       ) : null}
       <p className="panel__note">
-        Esta vista local muestra PII (nombre, correo, teléfono y juegos favoritos) porque corre en
-        127.0.0.1 y no se publica. Las contraseñas se guardan solo como hash: no se pueden ver, solo
-        resetear; la contraseña temporal se muestra una única vez.
+        Esta vista local muestra PII (nombre, correo, teléfono y juegos) porque corre en
+        127.0.0.1 y no se publica. El detalle separa Datos y Juegos; las contraseñas se guardan
+        solo como hash, por eso solo se muestra un valor enmascarado y las acciones de reset o
+        recuperación. La contraseña temporal se muestra una única vez.
       </p>
+
+      {detail ? (
+        <UserDetailModal
+          profile={detail}
+          onClose={() => setDetail(null)}
+          onReset={openReset}
+          onRecover={openRecover}
+        />
+      ) : null}
 
       {creating ? (
         <CreateUserModal

@@ -604,11 +604,36 @@ export default function BookingCalendar({
     setFormError(null);
   }
 
+  function setPrimaryGame(id: string | null) {
+    setSelectedGameIds((current) => {
+      if (!id) return current.slice(1);
+      if (current[0] === id) return current;
+      return [id, ...current.filter((value) => value !== id)];
+    });
+  }
+
+  function addGame(id: string) {
+    if (!id) return;
+    setSelectedGameIds((current) =>
+      current.includes(id) ? current : [...current, id]
+    );
+  }
+
+  function removeGame(id: string) {
+    setSelectedGameIds((current) => current.filter((value) => value !== id));
+  }
+
   function handleReservationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedDate || !selectedBox || !selectedTier) return;
+    const orderedGameTitles = selectedGameIds
+      .map((id) => games.find((game) => game.id === id)?.title ?? id)
+      .join(", ");
     if (!viewer) {
-      setSuccessMessage("Esto es una demostración: no se creó ni guardó ninguna reserva.");
+      setSuccessMessage(
+        "Esto es una demostración: no se creó ni guardó ninguna reserva." +
+          (orderedGameTitles ? " Juegos: " + orderedGameTitles + "." : "")
+      );
       setSelectedBox(null);
       setFormError(null);
       return;
@@ -666,13 +691,10 @@ export default function BookingCalendar({
       source: "online",
     };
 
-    const selectedGameTitles = selectedGameIds
-      .map((id) => games.find((game) => game.id === id)?.title ?? id)
-      .join(", ");
     setDraftReservations((current) => [...current, reservation]);
     setSuccessMessage(
       "Reserva de prueba creada como pendiente de pago." +
-        (selectedGameTitles ? " Juegos: " + selectedGameTitles + "." : "") +
+        (orderedGameTitles ? " Juegos: " + orderedGameTitles + "." : "") +
         " Total: " +
         formatPrice(reservation.totalPriceArs) +
         ". No se guardará al recargar."
@@ -889,37 +911,65 @@ export default function BookingCalendar({
 
                   <fieldset className="booking-form__games">
                     <legend>Juegos (opcional · demo)</legend>
-                    <div className="booking-form__game-options">
-                      {games.map((game) => {
-                        const index = selectedGameIds.indexOf(game.id);
-                        const selected = index >= 0;
-                        return (
-                          <label
-                            key={game.id}
-                            className={
-                              "booking-form__game-option" + (selected ? " is-selected" : "")
-                            }
-                          >
-                            <input
-                              type="checkbox"
-                              checked={selected}
-                              onChange={() =>
-                                setSelectedGameIds((current) =>
-                                  current.includes(game.id)
-                                    ? current.filter((id) => id !== game.id)
-                                    : [...current, game.id]
-                                )
+                    <label>
+                      ¿A qué van a jugar?
+                      <select
+                        value={selectedGameIds.length > 0 ? selectedGameIds[0] : ""}
+                        onChange={(event) => setPrimaryGame(event.target.value || null)}
+                      >
+                        <option value="">- Sin juego -</option>
+                        {games.map((game) => (
+                          <option key={game.id} value={game.id}>
+                            {game.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      ¿Van a jugar otro juego? (opcional)
+                      <select
+                        value=""
+                        onChange={(event) => addGame(event.target.value)}
+                        disabled={games.every((game) => selectedGameIds.includes(game.id))}
+                      >
+                        <option value="">- Agregar otro juego -</option>
+                        {games
+                          .filter((game) => !selectedGameIds.includes(game.id))
+                          .map((game) => (
+                            <option key={game.id} value={game.id}>
+                              {game.title}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {selectedGameIds.length > 0 ? (
+                      <div className="booking-form__game-chips">
+                        {selectedGameIds.map((id, index) => {
+                          const title = games.find((game) => game.id === id)?.title ?? id;
+                          return (
+                            <span
+                              key={id}
+                              className={
+                                "booking-form__game-chip" +
+                                (index === 0 ? " booking-form__game-chip--primary" : "")
                               }
-                            />
-                            <span>{game.title}</span>
-                            {index === 0 ? <em>Primario</em> : null}
-                            {index > 0 ? <em>{index + 1}</em> : null}
-                          </label>
-                        );
-                      })}
-                    </div>
+                            >
+                              <span>{title}</span>
+                              {index === 0 ? <em>Primario</em> : null}
+                              <button
+                                type="button"
+                                aria-label={"Quitar " + title}
+                                onClick={() => removeGame(id)}
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                     <p className="booking-form__demo-note">
-                      El primero marcado sería el juego primario. En esta demo no se guarda.
+                      El primer juego es el primario. En esta demo no se guarda.
                     </p>
                   </fieldset>
 

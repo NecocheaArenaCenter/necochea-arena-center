@@ -100,6 +100,16 @@ docs/project.md              Entrada técnica canónica para agentes
   (contrato de precarga futura de las PCs) y los juegos archivados se ocultan del selector pero siguen
   resolviéndose en reservas existentes. El formulario público sigue siendo una demo y no persiste la
   selección.
+- Los juegos jugados de un perfil se calculan sobre reservas no canceladas donde el perfil es
+  organizador o jugador registrado (`reservation_players.profile_id`), unidas a `reservation_games`:
+  se cuenta cada reserva distinta una sola vez por juego, los invitados sin perfil no cuentan y los
+  juegos archivados se conservan con su etiqueta. Los favoritos (`game_favorites`) son de solo
+  lectura en esta iteración.
+- El selector de juegos de una reserva usa un desplegable primario (estilo Duración) más un
+  desplegable opcional de juegos adicionales y chips removibles. El primer chip es el primario; al
+  cambiar el primario el anterior pasa a la lista adicional, al quitarlo se promueve el siguiente y
+  las selecciones se deduplican. El admin puede agrupar opciones por plataforma con `optgroup`; la
+  demo pública recibe solo `{id,title}`.
 - La organización de esta documentación por punto de entrada y slices adapta el método de
   [documentation-onrails](https://github.com/Nijnamovich/documentation-onrails) al proyecto NAC.
 

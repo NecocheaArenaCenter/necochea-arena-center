@@ -12,12 +12,12 @@ import { useApi } from "../useApi";
 import type {
   AvailabilityPayload,
   CreateReservationPayload,
-  Game,
   PricingTier,
   ReservationRow,
   TeamPlayerInput,
 } from "../types";
 import { money } from "../format";
+import { GamePicker } from "./GamePicker";
 import { Modal } from "./Modal";
 import { UserAutocomplete } from "./UserAutocomplete";
 
@@ -58,9 +58,7 @@ export function ReservationForm({
   const settings = settingsState.data;
   const pricing = pricingState.data ?? [];
   const teamOptions = pricing.length > 0 ? pricing : FALLBACK_TIERS;
-  const availableGames: Game[] = (gamesState.data?.games ?? []).filter(
-    (game) => game.is_active === 1
-  );
+
 
   const [teamSize, setTeamSize] = useState(2);
   const [organizer, setOrganizer] = useState("");
@@ -188,14 +186,7 @@ export function ReservationForm({
     setSlotAt(index, { kind });
   }
 
-  function toggleGame(gameId: string) {
-    setSelectedGameIds((previous) =>
-      previous.includes(gameId)
-        ? previous.filter((value) => value !== gameId)
-        : [...previous, gameId]
-    );
-    clearField("game_ids");
-  }
+
 
   function toggleBox(boxId: string) {
     setBoxIds((previous) => {
@@ -425,49 +416,17 @@ export function ReservationForm({
 
         <fieldset className="form-fieldset">
           <legend>Juegos (opcional · el organizador elige por el grupo)</legend>
-          <div className="game-picker">
-            {availableGames.map((game) => {
-              const index = selectedGameIds.indexOf(game.id);
-              const selected = index >= 0;
-              return (
-                <label
-                  key={game.id}
-                  className={"game-option" + (selected ? " game-option--selected" : "")}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selected}
-                    onChange={() => toggleGame(game.id)}
-                  />
-                  <span className="game-option__title">{game.title}</span>
-                  {index === 0 ? (
-                    <span className="chip chip--accent chip--inline">Primario</span>
-                  ) : null}
-                  {index > 0 ? (
-                    <span className="chip chip--muted chip--inline">{index + 1}</span>
-                  ) : null}
-                </label>
-              );
-            })}
-          </div>
-          {availableGames.length === 0 ? (
-            <p className="form-hint">No hay juegos activos en el catálogo.</p>
-          ) : null}
+          <GamePicker
+            games={gamesState.data?.games ?? []}
+            value={selectedGameIds}
+            onChange={(ids) => {
+              setSelectedGameIds(ids);
+              clearField("game_ids");
+            }}
+          />
           <p className="form-hint">
-            El primero seleccionado es el juego primario; se precargará en las PCs de la reserva.
+            El primero es el juego primario; se precargará en las PCs de la reserva.
           </p>
-          {selectedGameIds.length > 0 ? (
-            <button
-              type="button"
-              className="button button--sm"
-              onClick={() => {
-                setSelectedGameIds([]);
-                clearField("game_ids");
-              }}
-            >
-              Limpiar selección
-            </button>
-          ) : null}
           {fields.game_ids ? <span className="field-error">{fields.game_ids}</span> : null}
         </fieldset>
 

@@ -254,16 +254,28 @@ describe("F13 UI and stale-route safeguards", () => {
     return readFileSync(fileURLToPath(new URL(`../${relative}`, import.meta.url)), "utf8");
   }
 
-  it("drops the role/origin columns and adds reset, email and favorites in Users", () => {
+  it("keeps Users scannable and moves reset/email/favorites into the detail", () => {
     const source = readSource("admin/src/screens/Users.tsx");
     expect(source.includes("<th>Rol</th>")).toBe(false);
     expect(source.includes("<th>Origen</th>")).toBe(false);
     expect(source.includes("<th>Correo</th>")).toBe(true);
-    expect(source.includes("<th>Favoritos</th>")).toBe(true);
-    expect(source.includes("Resetear contraseña")).toBe(true);
-    expect(source.includes("(profile.favorites ?? [])")).toBe(true);
-    expect(source.includes("••••••••")).toBe(true);
+    expect(source.includes("Ver detalle")).toBe(true);
+    expect(source.includes("UserDetailModal")).toBe(true);
+    expect(source.includes("password-mask")).toBe(true);
+    expect(source.includes("password_hash")).toBe(false);
     expect(source.includes('chip chip--accent">Admin')).toBe(true);
+
+    // F26 moved the actions and games into a two-block detail modal. The
+    // assertions keep the intent (reset, email, favorites visible) while the
+    // list itself stays scannable.
+    const detail = readSource("admin/src/components/UserDetailModal.tsx");
+    expect(detail.includes("Datos")).toBe(true);
+    expect(detail.includes("Juegos")).toBe(true);
+    expect(detail.includes("Resetear contraseña")).toBe(true);
+    expect(detail.includes("Favoritos")).toBe(true);
+    expect(detail.includes("profile.games_played")).toBe(true);
+    expect(detail.includes("profile.favorite_games")).toBe(true);
+    expect(detail.includes("password_hash")).toBe(false);
   });
 
   it("keeps a single password field when creating a user", () => {

@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.1
+version: 1.2
 ---
 
 # Public Site — Slice Generalities
@@ -73,6 +73,10 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
   guardan. El backend transaccional F1 ya existe (`lib/reservations/`, con claim atómico de
   `reservation_slots`) y lo usa el panel local; el formulario público simplemente no está conectado
   a él.
+- El selector de juegos del formulario público es solo de estado: un desplegable primario
+  «¿A qué van a jugar?», otro opcional para sumar juegos y chips removibles. El primero es el
+  primario, quitarlo promueve al siguiente y el mensaje de demo lista los juegos en ese orden. No se
+  persiste ni se llama al servicio real.
 - Las tarjetas de precio enlazan a la sección de reservas con el query `team`; el tamaño de equipo
   inicial debe permanecer entre 1 y 6 jugadores.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.

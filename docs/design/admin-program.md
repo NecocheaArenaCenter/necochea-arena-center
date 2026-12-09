@@ -3,7 +3,7 @@ last_updated: 2026-12-09
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.3
+version: 1.4
 doc_language: spanish
 ---
 
@@ -69,6 +69,20 @@ no duplica la lógica de disponibilidad ni la de precios.
 5. **Privilegio mínimo.** Un token por función, scopes acotados y ninguna credencial de base en la PC.
 6. **PII mínima.** El payload del evento lleva ids; los datos personales se resuelven por endpoint
    auditado y solo cuando la notificación los necesita.
+
+### 1.5 Pantalla Usuarios (F26)
+
+La pantalla Usuarios mantiene la lista escaneable y abre un detalle por fila con dos bloques bien
+separados:
+
+- **Datos:** usuario (con rol y demo), nombre, correo, teléfono, alta y el estado de la contraseña.
+  Nunca se muestra el hash: solo un valor enmascarado, el chip `must_change_password` y las acciones
+  existentes de reset y recuperación. Los perfiles demo, que no tienen cuenta, ocultan esas acciones.
+- **Juegos:** **Jugados** (juego, cantidad de reservas distintas y último día jugado, con etiqueta
+  `archivado` cuando `games.is_active = 0`) y **Favoritos** (chips, solo lectura en esta iteración).
+
+`GET /api/profiles` devuelve `games_played` y `favorite_games` además del `favorites: string[]`
+histórico, de modo que el detalle se arma sin llamadas adicionales por usuario.
 
 ## 2. Opciones de arquitectura
 

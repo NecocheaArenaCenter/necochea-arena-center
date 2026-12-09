@@ -961,25 +961,72 @@ function listProfiles() {
        LEFT JOIN auth_accounts a ON a.profile_id = p.id
       ORDER BY p.role = 'admin' DESC, p.is_demo ASC, p.username COLLATE NOCASE`
   );
+  // F26: favorites stay read-only here. Keep the legacy title list and add the
+  // structured rows (with the archived flag) that the user detail renders.
   const favoritesByProfile = new Map();
   for (const favorite of all(
-    `SELECT gf.profile_id, gf.game_id, COALESCE(g.title, gf.game_id) AS title
+    `SELECT gf.profile_id, gf.game_id, COALESCE(g.title, gf.game_id) AS title,
+            COALESCE(g.is_active, 0) AS is_active
        FROM game_favorites gf
        LEFT JOIN games g ON g.id = gf.game_id
       ORDER BY title COLLATE NOCASE`
   )) {
-    const titles = favoritesByProfile.get(favorite.profile_id);
-    if (titles) titles.push(favorite.title);
-    else favoritesByProfile.set(favorite.profile_id, [favorite.title]);
+    const list = favoritesByProfile.get(favorite.profile_id);
+    if (list) list.push(favorite);
+    else favoritesByProfile.set(favorite.profile_id, [favorite]);
   }
-  return rows.map((row) => ({
-    ...row,
-    email: row.email ?? null,
-    favorites: favoritesByProfile.get(row.id) ?? [],
-    phone_display: formatPhoneDisplay(row.phone),
-  }));
+  // F26: games played = every non-cancelled reservation where the profile is
+  // the organizer or a registered player, joined to reservation_games. The
+  // UNION collapses organizer+player duplicates so a multi-player reservation
+  // counts once per game. Guests (NULL profile_id) never enter the set.
+  const playedByProfile = new Map();
+  for (const game of all(
+    `WITH participant AS (
+       SELECT r.id AS reservation_id, r.organizer_profile_id AS profile_id, r.date AS date
+         FROM reservations r
+        WHERE r.status <> 'cancelled'
+       UNION
+       SELECT rp.reservation_id, rp.profile_id, r.date
+         FROM reservation_players rp
+         JOIN reservations r ON r.id = rp.reservation_id
+        WHERE r.status <> 'cancelled' AND rp.profile_id IS NOT NULL
+     )
+     SELECT pa.profile_id, rg.game_id, COALESCE(g.title, rg.game_id) AS title,
+            COALESCE(g.is_active, 0) AS is_active,
+            COUNT(DISTINCT pa.reservation_id) AS count, MAX(pa.date) AS last_played
+       FROM participant pa
+       JOIN reservation_games rg ON rg.reservation_id = pa.reservation_id
+       LEFT JOIN games g ON g.id = rg.game_id
+      GROUP BY pa.profile_id, rg.game_id
+      ORDER BY pa.profile_id, count DESC, last_played DESC, title COLLATE NOCASE`
+  )) {
+    const entry = {
+      game_id: game.game_id,
+      title: game.title,
+      count: Number(game.count),
+      last_played: game.last_played,
+      is_active: Number(game.is_active),
+    };
+    const list = playedByProfile.get(game.profile_id);
+    if (list) list.push(entry);
+    else playedByProfile.set(game.profile_id, [entry]);
+  }
+  return rows.map((row) => {
+    const favoriteGames = (favoritesByProfile.get(row.id) ?? []).map((favorite) => ({
+      game_id: favorite.game_id,
+      title: favorite.title,
+      is_active: Number(favorite.is_active),
+    }));
+    return {
+      ...row,
+      email: row.email ?? null,
+      favorites: favoriteGames.map((favorite) => favorite.title),
+      favorite_games: favoriteGames,
+      games_played: playedByProfile.get(row.id) ?? [],
+      phone_display: formatPhoneDisplay(row.phone),
+    };
+  });
 }
-
 // F22B assisted welcome: real accounts that signed up but have not validated
 // their phone yet. The admin sends the single-use link over WhatsApp.
 function listPendingWelcomes() {

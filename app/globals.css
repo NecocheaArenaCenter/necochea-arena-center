@@ -4503,8 +4503,10 @@ a {
   letter-spacing: 0.08em;
 }
 
-/* F25 reservation games (public demo only) */
+/* F26 reservation games picker (public demo only) */
 .booking-form__games {
+  display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -4515,39 +4517,49 @@ a {
   font-size: 9px;
   font-weight: 700;
 }
-.booking-form__game-options {
-  display: grid;
-  gap: 6px;
-  margin-top: 6px;
-  max-height: 220px;
-  overflow-y: auto;
+.booking-form__games label {
+  font-size: 9px;
 }
-.booking-form label.booking-form__game-option {
+.booking-form__game-chips {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.booking-form__game-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  color: #9da394;
-  font-weight: 500;
-  cursor: pointer;
+  gap: 6px;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0c100e;
+  color: #e8eadf;
+  font-size: 10px;
 }
-.booking-form label.booking-form__game-option.is-selected {
+.booking-form__game-chip--primary {
   border-color: #c5f467;
-  color: #f3f5ee;
 }
-.booking-form__game-option input {
-  accent-color: #c5f467;
-}
-.booking-form__game-option span {
-  flex: 1;
-}
-.booking-form__game-option em {
+.booking-form__game-chip em {
   color: #c5f467;
   font-size: 8px;
   font-style: normal;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.booking-form__game-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #9da394;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.booking-form__game-chip button:hover {
+  color: #f3f5ee;
 }

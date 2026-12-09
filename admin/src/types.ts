@@ -255,6 +255,20 @@ export interface SiteSettings {
   transfer_alias: string;
 }
 
+export interface ProfileGamePlayed {
+  game_id: string;
+  title: string;
+  count: number;
+  last_played: string;
+  is_active: number;
+}
+
+export interface ProfileFavoriteGame {
+  game_id: string;
+  title: string;
+  is_active: number;
+}
+
 export interface Profile {
   id: string;
   username: string;
@@ -266,7 +280,12 @@ export interface Profile {
   is_demo: number;
   created_at: string;
   email: string | null;
+  /** Legacy title-only favorites list kept for backward compatibility. */
   favorites: string[];
+  /** F26: structured favorites with the archived flag (read-only). */
+  favorite_games: ProfileFavoriteGame[];
+  /** F26: non-cancelled reservations played, deduped per reservation. */
+  games_played: ProfileGamePlayed[];
   must_change_password: number;
 }
 

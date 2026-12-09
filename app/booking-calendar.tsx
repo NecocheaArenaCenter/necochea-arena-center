@@ -42,6 +42,7 @@ type BookingCalendarProps = {
   maintenance: readonly BoxMaintenance[];
   reservations: readonly Reservation[];
   pricing: readonly PricingTier[];
+  games: readonly { id: string; title: string }[];
   openingTime: string;
   closingTime: string;
   slotDurationMinutes: number;
@@ -371,6 +372,7 @@ export default function BookingCalendar({
   maintenance,
   reservations,
   pricing,
+  games,
   openingTime,
   closingTime,
   slotDurationMinutes,
@@ -384,6 +386,7 @@ export default function BookingCalendar({
   const [selectedBox, setSelectedBox] = useState<SelectedBox | null>(null);
   const [playerCount, setPlayerCount] = useState(() => clampTeamSize(initialTeamSize));
   const [durationHours, setDurationHours] = useState(1);
+  const [selectedGameIds, setSelectedGameIds] = useState<string[]>([]);
   const [inviteeUsernames, setInviteeUsernames] = useState<string[]>([]);
   const [draftReservations, setDraftReservations] = useState<Reservation[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -578,6 +581,7 @@ export default function BookingCalendar({
   function closeDay() {
     setSelectedDate(null);
     setSelectedBox(null);
+    setSelectedGameIds([]);
   }
 
   function openReservation(boxId: string, startTime: string) {
@@ -586,6 +590,7 @@ export default function BookingCalendar({
     const initialCount = clampTeamSize(initialTeamSize);
     setPlayerCount(initialCount);
     setDurationHours(1);
+    setSelectedGameIds([]);
     setInviteeUsernames(Array.from({ length: initialCount - 1 }, () => ""));
     setFormError(null);
     setSuccessMessage(null);
@@ -653,6 +658,7 @@ export default function BookingCalendar({
         ...validInvitedProfiles.map((profile) => profile.id),
       ],
       boxIds: allocation,
+      gameIds: [...selectedGameIds],
       status: "pending_payment",
       paymentMethod: null,
       hourlyPriceArs: selectedTier.hourlyPriceArs,
@@ -660,10 +666,18 @@ export default function BookingCalendar({
       source: "online",
     };
 
+    const selectedGameTitles = selectedGameIds
+      .map((id) => games.find((game) => game.id === id)?.title ?? id)
+      .join(", ");
     setDraftReservations((current) => [...current, reservation]);
     setSuccessMessage(
-      `Reserva de prueba creada como pendiente de pago. Total: ${formatPrice(reservation.totalPriceArs)}. No se guardará al recargar.`
+      "Reserva de prueba creada como pendiente de pago." +
+        (selectedGameTitles ? " Juegos: " + selectedGameTitles + "." : "") +
+        " Total: " +
+        formatPrice(reservation.totalPriceArs) +
+        ". No se guardará al recargar."
     );
+    setSelectedGameIds([]);
     setSelectedBox(null);
     setFormError(null);
   }
@@ -872,6 +886,42 @@ export default function BookingCalendar({
                       ))}
                     </select>
                   </label>
+
+                  <fieldset className="booking-form__games">
+                    <legend>Juegos (opcional · demo)</legend>
+                    <div className="booking-form__game-options">
+                      {games.map((game) => {
+                        const index = selectedGameIds.indexOf(game.id);
+                        const selected = index >= 0;
+                        return (
+                          <label
+                            key={game.id}
+                            className={
+                              "booking-form__game-option" + (selected ? " is-selected" : "")
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={() =>
+                                setSelectedGameIds((current) =>
+                                  current.includes(game.id)
+                                    ? current.filter((id) => id !== game.id)
+                                    : [...current, game.id]
+                                )
+                              }
+                            />
+                            <span>{game.title}</span>
+                            {index === 0 ? <em>Primario</em> : null}
+                            {index > 0 ? <em>{index + 1}</em> : null}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <p className="booking-form__demo-note">
+                      El primero marcado sería el juego primario. En esta demo no se guarda.
+                    </p>
+                  </fieldset>
 
                   <div className="booking-form__allocation">
                     <span>

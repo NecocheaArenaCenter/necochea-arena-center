@@ -3,6 +3,7 @@ import {
   ApiError,
   createReservation,
   fetchAvailability,
+  fetchGames,
   fetchPricing,
   fetchProfiles,
   fetchSettings,
@@ -11,6 +12,7 @@ import { useApi } from "../useApi";
 import type {
   AvailabilityPayload,
   CreateReservationPayload,
+  Game,
   PricingTier,
   ReservationRow,
   TeamPlayerInput,
@@ -51,10 +53,14 @@ export function ReservationForm({
   const profilesState = useApi(fetchProfiles, []);
   const settingsState = useApi(fetchSettings, []);
   const pricingState = useApi(fetchPricing, []);
+  const gamesState = useApi(fetchGames, []);
   const profiles = profilesState.data ?? [];
   const settings = settingsState.data;
   const pricing = pricingState.data ?? [];
   const teamOptions = pricing.length > 0 ? pricing : FALLBACK_TIERS;
+  const availableGames: Game[] = (gamesState.data?.games ?? []).filter(
+    (game) => game.is_active === 1
+  );
 
   const [teamSize, setTeamSize] = useState(2);
   const [organizer, setOrganizer] = useState("");
@@ -62,6 +68,7 @@ export function ReservationForm({
   const [formDate, setFormDate] = useState(date);
   const [startTime, setStartTime] = useState("10:00");
   const [duration, setDuration] = useState(1);
+  const [selectedGameIds, setSelectedGameIds] = useState<string[]>([]);
   const [autoBoxes, setAutoBoxes] = useState(true);
   const [boxIds, setBoxIds] = useState<string[]>([]);
   const [paymentApproved, setPaymentApproved] = useState(false);
@@ -181,6 +188,15 @@ export function ReservationForm({
     setSlotAt(index, { kind });
   }
 
+  function toggleGame(gameId: string) {
+    setSelectedGameIds((previous) =>
+      previous.includes(gameId)
+        ? previous.filter((value) => value !== gameId)
+        : [...previous, gameId]
+    );
+    clearField("game_ids");
+  }
+
   function toggleBox(boxId: string) {
     setBoxIds((previous) => {
       if (previous.includes(boxId)) return previous.filter((value) => value !== boxId);
@@ -279,6 +295,7 @@ export function ReservationForm({
       organizer_username: organizer,
       team_players: teamPlayers,
       team_size: teamSize,
+      game_ids: selectedGameIds,
       payment_approved: paymentApproved,
       ...(autoBoxes ? {} : { box_ids: boxIds }),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -405,6 +422,51 @@ export function ReservationForm({
             ) : null}
           </label>
         </div>
+
+        <fieldset className="form-fieldset">
+          <legend>Juegos (opcional · el organizador elige por el grupo)</legend>
+          <div className="game-picker">
+            {availableGames.map((game) => {
+              const index = selectedGameIds.indexOf(game.id);
+              const selected = index >= 0;
+              return (
+                <label
+                  key={game.id}
+                  className={"game-option" + (selected ? " game-option--selected" : "")}
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected}
+                    onChange={() => toggleGame(game.id)}
+                  />
+                  <span className="game-option__title">{game.title}</span>
+                  {index === 0 ? (
+                    <span className="chip chip--accent chip--inline">Primario</span>
+                  ) : null}
+                  {index > 0 ? (
+                    <span className="chip chip--muted chip--inline">{index + 1}</span>
+                  ) : null}
+                </label>
+              );
+            })}
+          </div>
+          {availableGames.length === 0 ? (
+            <p className="form-hint">No hay juegos activos en el catálogo.</p>
+          ) : null}
+          <p className="form-hint">
+            El primero seleccionado es el juego primario; se precargará en las PCs de la reserva.
+          </p>
+          {selectedGameIds.length > 0 ? (
+            <button
+              type="button"
+              className="button button--sm"
+              onClick={() => setSelectedGameIds([])}
+            >
+              Limpiar selección
+            </button>
+          ) : null}
+          {fields.game_ids ? <span className="field-error">{fields.game_ids}</span> : null}
+        </fieldset>
 
         <div className="callout availability-summary">
           {availabilityLoading ? (

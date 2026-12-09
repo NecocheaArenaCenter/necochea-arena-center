@@ -64,12 +64,21 @@ export type PublicReservationSummary = {
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | null;
   boxIds: string[];
+  /** Ordered game selection resolved from reservation_games (archived included). */
+  games: ReservationGame[];
 };
 
 export type SlotConflict = {
   date: string;
   boxId: string;
   slotStart: string;
+};
+
+export type ReservationGame = {
+  id: string;
+  title: string;
+  is_active: number;
+  position: number;
 };
 
 export type CreateReservationInput = {
@@ -84,6 +93,8 @@ export type CreateReservationInput = {
   visibility?: ReservationVisibility;
   /** Admin-only: date of the end (next day when crossing midnight). */
   endDate?: string;
+  /** Ordered game selection. Position 0 is the primary game (preload contract). */
+  gameIds?: readonly string[];
   /** Injectable clock, used by tests and by "not in the past" validation. */
   now?: Date;
 };
@@ -102,6 +113,8 @@ export type CreateReservationResult = {
   organizerProfileId: string;
   playerProfileIds: string[];
   boxIds: string[];
+  /** Ordered selection of games attached to the reservation. */
+  games: ReservationGame[];
   /** Whether the assigned PCs form a same-side contiguous run. */
   contiguous?: boolean;
   /** Present when the allocation is not contiguous (organizer-facing warning). */

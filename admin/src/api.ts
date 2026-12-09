@@ -15,6 +15,7 @@ import type {
   ExpenseInput,
   Game,
   GameInput,
+  GamesAnalytics,
   GamesPayload,
   HealthPayload,
   MessageTemplate,
@@ -116,6 +117,8 @@ export const fetchBoxes = (date: string) => get<BoxInfo[]>(`/api/boxes?date=${da
 export const fetchBoxDay = (id: string, date: string) =>
   get<BoxDayDetail>(`/api/boxes/${encodeURIComponent(id)}/day?date=${date}`);
 export const fetchGames = () => get<GamesPayload>("/api/games");
+export const fetchGamesAnalytics = (days = 30) =>
+  get<GamesAnalytics>(`/api/analytics/games?days=${days}`);
 export const fetchPricing = () => get<PricingTier[]>("/api/pricing");
 export const fetchProfiles = () => get<Profile[]>("/api/profiles");
 export const fetchPendingWelcomes = () => get<WelcomePendingRow[]>("/api/welcome/pending");
@@ -169,6 +172,11 @@ export const cancelReservation = (id: string, reason?: string | null) =>
 
 export const addReservationPlayer = (id: string, payload: AddPlayerPayload) =>
   post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/players`, payload);
+
+export const updateReservationGames = (id: string, gameIds: string[]) =>
+  post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/games`, {
+    game_ids: gameIds,
+  });
 
 export const createPlatform = (payload: PlatformInput) =>
   post<Platform>("/api/platforms", payload);

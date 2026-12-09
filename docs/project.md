@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
-version: 1.1
+version: 1.2
 doc_language: spanish
 ---
 
@@ -95,6 +95,11 @@ docs/project.md              Entrada técnica canónica para agentes
   deja el perfil pendiente (`profiles.phone_verified_at` NULL) y un administrador envía por WhatsApp
   un enlace de bienvenida de un solo uso. Habilitarlo requiere configurar `NEXT_PUBLIC_SITE_URL` con
   el dominio real y levantar el gate a mano.
+- Los juegos de una reserva son opcionales y no afectan precio ni disponibilidad. La selección se
+  guarda ordenada en `reservation_games` (migración `0015`): la posición 0 es el juego primario
+  (contrato de precarga futura de las PCs) y los juegos archivados se ocultan del selector pero siguen
+  resolviéndose en reservas existentes. El formulario público sigue siendo una demo y no persiste la
+  selección.
 - La organización de esta documentación por punto de entrada y slices adapta el método de
   [documentation-onrails](https://github.com/Nijnamovich/documentation-onrails) al proyecto NAC.
 
@@ -107,6 +112,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - **Pricing tier** — importe por hora asociado a una cantidad de jugadores (1–6).
 - **PC box** — puesto individual identificado por lado A/B y número 1–6.
 - **Reservation** — intervalo, organizador, integrantes, boxes asignados, estado y precio aplicado.
+- **Reservation game** - juego opcional asociado a una reserva, ordenado; la posición 0 es el primario.
 - **Play session** — registro de tiempo de juego de un perfil, asociado a un juego y una reserva.
 - **Reservation status** — pendiente de pago, reservada, ocupada, completada o cancelada.
 

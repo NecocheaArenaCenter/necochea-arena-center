@@ -1196,3 +1196,37 @@ Evitar `;` dentro de literales y no usar `batch()` para el claim.
 La numeración de esta tabla coincide con los encabezados del documento y con la tabla de
 trazabilidad de `docs/plan-phases.md`, pero es la del **plan original**: no coincide con los
 archivos de migración aplicados hoy (ver el estado real al inicio de §Plan de migraciones).
+
+
+## Extensión F25 - Juegos por reserva
+
+F25 agrega una selección **opcional y ordenada** de juegos a cada reserva. No cambia el gate público
+de alta, el precio, la disponibilidad, el control de PCs ni los flujos de WhatsApp.
+
+- **Tabla** `reservation_games` (migración `0015`): PK `(reservation_id, game_id)`.
+  Tiene `UNIQUE (reservation_id, position)`, FK con cascada a `reservations`, FK restrictiva a
+  `games` e índice por `game_id`. `created_at` es ISO-8601 UTC.
+- **Escritura transaccional.** `createReservation` valida y escribe la selección en la **misma**
+  transacción que la reserva, jugadores, boxes y slots. `updateReservationGames` hace
+  DELETE + reinsertar en una transacción: nunca deja una selección parcial.
+- **Contrato del juego primario.** La posición 0 es el juego primario. Es el que el futuro servicio
+  de PCs precargará; los demás se cargan bajo demanda. **F25 no emite comandos de precarga ni toca
+  `pc_commands`.** Cuando el primario cambia se registra `reservation.primary_game_changed` en
+  `reservation_events` como rastro de auditoría para ese contrato.
+- **Validación.** `gameIds` es un arreglo opcional (0 permitido), se deduplica conservando la
+  primera aparición, admite como máximo 15 juegos y solo acepta juegos con `is_active = 1` para
+  selecciones nuevas. Un juego archivado se rechaza al crear o actualizar, pero **sigue resolviéndose**
+  en reservas existentes: las lecturas devuelven `id`, `title`, `is_active` y `position` ordenados
+  por `position`.
+- **Cancelación.** La reserva cancelada conserva sus filas de `reservation_games` para auditoría,
+  pero la analítica excluye reservas canceladas.
+- **Lecturas.** `lib/reservations/read.ts` incluye `games` en las proyecciones públicas y el
+  admin lo hace en `decorateReservation`. Los títulos se resuelven con JOIN a `games` (incluye
+  archivados).
+- **Analítica.** `GET /api/analytics/games?days=30` (1 a 365 días) devuelve `days`, `since`,
+  `total_selections`, `total_reservations`, `top` (máximo 5), `zero` (activos sin reservas) y
+  `platform_share` (join `game_platforms`/`platforms`). `share` se calcula sobre selecciones, así
+  que un juego multi-plataforma puede aportar a más de una plataforma y la suma puede superar 1.
+- **Formulario público.** Sigue siendo una demo: muestra el mismo selector multi-juego debajo de la
+  duración, lo mantiene en estado local y lo incluye en el mensaje y el objeto de éxito. **No persiste
+  ni llama al servicio real.**

@@ -1360,3 +1360,26 @@ quedar auditado quién hizo cada acción y debe poder revocarse sin rotar el tok
 - No se definió la política de moderación/retención para chat, avatar o presencia.
 - La Opción A asume que Cloudflare Tunnel y SQLite local alcanzan para el tráfico real; no se midió.
 - El dominio aún no está comprado y el UPS/hardware no están definidos; ver runbook OPS-1/OPS-2.
+
+
+## Anexo F25 - Juegos por reserva, API y UI
+
+**Alcance implementado en el admin local.** La selección de juegos es opcional, multi-juego y no
+afecta precio ni disponibilidad. La elige el organizador por todo el grupo; la selección por jugador
+queda como trabajo futuro.
+
+- **Alta de reserva.** `POST /api/reservations` acepta `game_ids` ordenados (0 a 15, deduplicados
+  conservando la primera aparición, solo juegos activos) y la respuesta incluye `games` con
+  `id/title/is_active/position`. La selección se escribe en la misma transacción que la reserva.
+- **Edición.** `POST /api/reservations/:id/games` reemplaza la selección en una transacción y registra
+  el cambio de primario en `reservation_events`. No emite comandos de PCs.
+- **UI.** `ReservationForm` muestra el selector debajo de Duración (antes del callout de
+  disponibilidad), marca el primero como **Primario** y permite limpiar. El detalle renderiza chips e
+  incluye juegos archivados que ya forman parte de la reserva.
+- **Analítica.** `GET /api/analytics/games?days=30` devuelve un JSON compacto con `top` (máximo 5
+  juegos por reservas no canceladas), `zero` (activos sin reservas) y `platform_share` (join
+  `game_platforms`/`platforms`). Las reservas canceladas conservan sus filas pero no cuentan.
+  La tarjeta **Juegos** del Dashboard muestra el top 5 y los activos sin uso sin agregar un ítem de
+  navegación nuevo.
+- **Regla operativa.** El juego primario (posición 0) es el contrato de precarga futura del servicio
+  de PCs; F25 solo lo persiste y audita.

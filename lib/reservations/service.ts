@@ -14,6 +14,7 @@ import {
   type CreateReservationInput,
   type CreateReservationResult,
   type PaymentMethod,
+  type ReservationGame,
   type ReservationSource,
   type ReservationVisibility,
   type SlotConflict,
@@ -27,6 +28,7 @@ export type CreateReservationDeps = {
 
 const TIME_ZONE = "America/Argentina/Buenos_Aires";
 const MAX_PLAYERS = 6;
+const MAX_GAMES = 15;
 
 type SlotPair = { date: string; time: string };
 
@@ -83,6 +85,55 @@ function normalizePlayers(organizerProfileId: string, playerProfileIds: readonly
   push(organizerProfileId);
   for (const id of playerProfileIds) push(id);
   return ordered;
+}
+
+function normalizeGameIds(value: readonly string[] | undefined): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new ValidationError("La selección de juegos debe ser una lista.");
+  }
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== "string") {
+      throw new ValidationError("Cada juego debe ser un identificador válido.");
+    }
+    const id = raw.trim();
+    if (id.length === 0) {
+      throw new ValidationError("Cada juego debe ser un identificador válido.");
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ordered.push(id);
+  }
+  if (ordered.length > MAX_GAMES) {
+    throw new ValidationError(`Como máximo se pueden elegir ${MAX_GAMES} juegos por reserva.`);
+  }
+  return ordered;
+}
+
+async function loadReservationGames(
+  db: DatabaseClient | DatabaseTransaction,
+  gameIds: readonly string[],
+  requireActive: boolean
+): Promise<ReservationGame[]> {
+  if (gameIds.length === 0) return [];
+  const placeholders = gameIds.map(() => "?").join(", ");
+  const result = await db.execute(
+    `SELECT id, title, is_active FROM games WHERE id IN (${placeholders})`,
+    [...gameIds]
+  );
+  const byId = new Map<string, DatabaseRow>();
+  for (const row of result.rows) byId.set(textValue(row, "id"), row);
+  return gameIds.map((id, position) => {
+    const row = byId.get(id);
+    if (!row) throw new ValidationError(`El juego "${id}" no existe.`);
+    const isActive = integerValue(row, "is_active");
+    if (requireActive && isActive !== 1) {
+      throw new ValidationError(`El juego "${id}" está archivado y no puede seleccionarse.`);
+    }
+    return { id, title: textValue(row, "title"), is_active: isActive, position };
+  });
 }
 
 function validateShape(input: CreateReservationInput): void {
@@ -348,6 +399,7 @@ export async function createReservation(
   }
   const endDate = end.date;
 
+  const gameIds = normalizeGameIds(input.gameIds);
   const players = normalizePlayers(input.organizerProfileId, input.playerProfileIds);
   if (players.length < 1 || players.length > MAX_PLAYERS) {
     throw new ValidationError(`La reserva debe tener entre 1 y ${MAX_PLAYERS} jugadores.`);
@@ -382,6 +434,7 @@ export async function createReservation(
   );
 
   let pricing: { hourlyPriceArs: number; totalPriceArs: number } | null = null;
+  let selectedGames: ReservationGame[] = [];
   const transaction = await db.transaction("write");
   try {
     await assertNoMaintenance(transaction, boxIds, slots, slotDurationMinutes);
@@ -438,6 +491,15 @@ export async function createReservation(
       );
     }
 
+    selectedGames = await loadReservationGames(transaction, gameIds, true);
+    for (const game of selectedGames) {
+      await transaction.execute(
+        `INSERT INTO reservation_games (reservation_id, game_id, position, created_at)
+         VALUES (?, ?, ?, ?)`,
+        [reservationId, game.id, game.position, nowIso]
+      );
+    }
+
     // The claim is the last step: any primary-key violation aborts the whole hold.
     try {
       for (const boxId of boxIds) {
@@ -491,6 +553,7 @@ export async function createReservation(
         organizerProfileId: input.organizerProfileId,
         playerProfileIds: players,
         boxIds,
+        games: selectedGames,
         hourlyPriceArs,
         totalPriceArs,
         initPoint: preference.initPoint,
@@ -515,10 +578,81 @@ export async function createReservation(
     organizerProfileId: input.organizerProfileId,
     playerProfileIds: players,
     boxIds,
+    games: selectedGames,
     contiguous: allocation.contiguous,
     warning: allocation.warning,
     hourlyPriceArs,
     totalPriceArs,
     transferAlias: method === "transfer" ? settings.transferAlias : undefined,
   };
+}
+
+export type UpdateReservationGamesDeps = {
+  db: DatabaseClient;
+  now?: Date;
+};
+
+/**
+ * Replaces the ordered game selection of an existing reservation in one
+ * transaction. Position 0 is the primary game. A change of primary is recorded
+ * as a reservation event so the future PC preload contract has an audit trail.
+ */
+export async function updateReservationGames(
+  reservationId: string,
+  gameIds: readonly string[] | undefined,
+  deps: UpdateReservationGamesDeps
+): Promise<ReservationGame[]> {
+  const normalized = normalizeGameIds(gameIds);
+  const nowIso = (deps.now ?? new Date()).toISOString();
+  const transaction = await deps.db.transaction("write");
+  try {
+    const reservation = await transaction.execute(
+      "SELECT id FROM reservations WHERE id = ?",
+      [reservationId]
+    );
+    if (!reservation.rows[0]) {
+      throw new ValidationError(`La reserva "${reservationId}" no existe.`);
+    }
+    const previous = await transaction.execute(
+      "SELECT game_id, position FROM reservation_games WHERE reservation_id = ? ORDER BY position",
+      [reservationId]
+    );
+    const previousPrimary =
+      previous.rows.length > 0 ? textValue(previous.rows[0], "game_id") : null;
+    const games = await loadReservationGames(transaction, normalized, true);
+
+    await transaction.execute("DELETE FROM reservation_games WHERE reservation_id = ?", [
+      reservationId,
+    ]);
+    for (const game of games) {
+      await transaction.execute(
+        `INSERT INTO reservation_games (reservation_id, game_id, position, created_at)
+         VALUES (?, ?, ?, ?)`,
+        [reservationId, game.id, game.position, nowIso]
+      );
+    }
+
+    const nextPrimary = games.length > 0 ? games[0].id : null;
+    if ((previousPrimary ?? "") !== (nextPrimary ?? "")) {
+      await transaction.execute(
+        `INSERT INTO reservation_events
+           (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+         VALUES (?, ?, 'reservation.primary_game_changed', NULL, NULL, ?, ?, NULL)`,
+        [
+          randomUUID(),
+          reservationId,
+          `Juego primario: ${previousPrimary ?? "ninguno"} -> ${nextPrimary ?? "ninguno"}`,
+          nowIso,
+        ]
+      );
+    }
+
+    await transaction.commit();
+    return games;
+  } catch (error) {
+    if (!transaction.closed) await transaction.rollback();
+    throw translateTransactionError(error);
+  } finally {
+    transaction.close();
+  }
 }

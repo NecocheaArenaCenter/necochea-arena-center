@@ -88,6 +88,7 @@ export type Reservation = {
   organizerProfileId: string;
   playerProfileIds: (string | null)[];
   boxIds: string[];
+  gameIds?: readonly string[];
   status: ReservationStatus;
   paymentMethod: PaymentMethod;
   hourlyPriceArs: number;

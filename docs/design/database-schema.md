@@ -1195,3 +1195,40 @@ validó con el parser de `mermaid@11.4.1`, `mermaid.parse`), el default de `PRAG
 Turso/libSQL, el contenido de la base de producción, los flags exactos del CLI de Turso y el
 comportamiento del deploy de Vercel. Nada de eso afecta las conclusiones de diseño, pero conviene
 confirmarlo antes de operar.
+
+
+## Anexo F25 - Juegos por reserva
+
+Migración **0015_reservation_games.sql**. Este anexo amplía el ERD de la sección 2.5 y la referencia
+de la sección 3.4 sin reescribir la foto original.
+
+### ERD
+
+`reservation_games` cuelga de `reservations` (cascada) y de `games` (restrictiva):
+
+`reservations ||--o{ reservation_games : 1 a N` y `games ||--o{ reservation_games : 1 a N`.
+
+### Tabla `reservation_games`
+
+**Propósito.** Selección opcional y ordenada de juegos de una reserva. La posición 0 es el **juego
+primario** que el futuro servicio de PCs precargará; el resto se carga bajo demanda. No afecta precio
+ni disponibilidad.
+
+|Columna|Tipo|Nulo|Notas|
+|---|---|---|---|
+|`reservation_id`|TEXT|NO|FK a reservations.id; ON DELETE CASCADE.|
+|`game_id`|TEXT|NO|FK a games.id; un juego puede estar en muchas reservas.|
+|`position`|INTEGER|NO|0 = primario; el resto conserva el orden de selección.|
+|`created_at`|TEXT|NO|ISO-8601 UTC.|
+
+**PK/FK.** `PRIMARY KEY (reservation_id, game_id)`, `UNIQUE (reservation_id, position)` e
+índice `reservation_games_game_id_idx`. No hay cascada desde `games` porque los juegos se
+archivan con `is_active = 0` y las reservas existentes deben seguir resolviendo el título.
+
+**Estado y uso.** En la base local, `schema_migrations` incluye
+`0015_reservation_games.sql` y la tabla queda vacía hasta la primera reserva con juegos.
+`lib/reservations/service.ts` escribe la selección en la misma transacción que la reserva,
+jugadores, boxes y slots; `updateReservationGames` la reemplaza atómicamente y audita el cambio
+de primario en `reservation_events` con el tipo `reservation.primary_game_changed`. El
+admin la lee en `decorateReservation` y las lecturas públicas en
+`lib/reservations/read.ts` la devuelven ordenada por `position`.

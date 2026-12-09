@@ -3178,3 +3178,49 @@ button.occ:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* F25 - reservation games */
+.game-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+}
+.game-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.game-option input {
+  accent-color: var(--accent);
+}
+.game-option--selected {
+  border-color: var(--accent);
+  color: var(--text, #f3f5ee);
+}
+.game-option__title {
+  flex: 1;
+}
+.game-analytics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+.analytics-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.analytics-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}

@@ -4502,3 +4502,50 @@ a {
   font-weight: 700;
   letter-spacing: 0.08em;
 }
+
+/* F25 reservation games (public demo only) */
+.booking-form__games {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.booking-form__games legend {
+  padding: 0;
+  color: #c2c7bd;
+  font-size: 9px;
+  font-weight: 700;
+}
+.booking-form__game-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+.booking-form label.booking-form__game-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: #9da394;
+  font-weight: 500;
+  cursor: pointer;
+}
+.booking-form label.booking-form__game-option.is-selected {
+  border-color: #c5f467;
+  color: #f3f5ee;
+}
+.booking-form__game-option input {
+  accent-color: #c5f467;
+}
+.booking-form__game-option span {
+  flex: 1;
+}
+.booking-form__game-option em {
+  color: #c5f467;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

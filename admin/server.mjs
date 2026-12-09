@@ -262,6 +262,19 @@ function decorateReservation(row) {
       .map((player) => player.name)
       .filter((name) => typeof name === "string" && name.length > 0),
     roster,
+    games: all(
+      `SELECT rg.game_id, rg.position, g.title, g.is_active
+         FROM reservation_games rg
+         JOIN games g ON g.id = rg.game_id
+        WHERE rg.reservation_id = ?
+        ORDER BY rg.position`,
+      row.id
+    ).map((game) => ({
+      id: game.game_id,
+      title: game.title,
+      is_active: game.is_active,
+      position: game.position,
+    })),
     events: all(
       `SELECT id, type, actor_profile_id, actor_role, message, created_at, read_at
          FROM reservation_events
@@ -564,6 +577,84 @@ function games() {
       `SELECT player_count, label, hourly_price_ars, is_featured FROM pricing_tiers ORDER BY player_count`
     ),
     platforms: platformRows,
+  };
+}
+
+function isoDaysAgo(days) {
+  return addDaysISO(localDateISO(new Date()), -(days - 1));
+}
+
+// F25 game analytics: counts only non-cancelled reservations in the window so a
+// cancelled reservation keeps its audit rows but does not inflate usage.
+function gamesAnalytics(days = 30) {
+  const windowDays = Number.isInteger(days) && days >= 1 && days <= 365 ? days : 30;
+  const since = isoDaysAgo(windowDays);
+  const totals = one(
+    `SELECT COUNT(*) AS selections,
+            COUNT(DISTINCT rg.reservation_id) AS reservations
+       FROM reservation_games rg
+       JOIN reservations r ON r.id = rg.reservation_id
+      WHERE r.status <> 'cancelled' AND r.date >= ?`,
+    since
+  );
+  const totalSelections = Number(totals.selections);
+  const top = all(
+    `SELECT rg.game_id AS game_id, COALESCE(g.title, rg.game_id) AS title,
+            COALESCE(g.is_active, 0) AS is_active, COUNT(*) AS count
+       FROM reservation_games rg
+       JOIN reservations r ON r.id = rg.reservation_id
+       LEFT JOIN games g ON g.id = rg.game_id
+      WHERE r.status <> 'cancelled' AND r.date >= ?
+      GROUP BY rg.game_id
+      ORDER BY count DESC, title COLLATE NOCASE
+      LIMIT 5`,
+    since
+  ).map((row) => ({
+    game_id: row.game_id,
+    title: row.title,
+    is_active: Number(row.is_active),
+    count: Number(row.count),
+  }));
+  const zero = all(
+    `SELECT g.id AS game_id, g.title AS title
+       FROM games g
+      WHERE g.is_active = 1
+        AND NOT EXISTS (
+          SELECT 1
+            FROM reservation_games rg
+            JOIN reservations r ON r.id = rg.reservation_id
+           WHERE rg.game_id = g.id AND r.status <> 'cancelled' AND r.date >= ?
+        )
+      ORDER BY g.position, g.title`,
+    since
+  ).map((row) => ({ game_id: row.game_id, title: row.title }));
+  const platformShare = all(
+    `SELECT p.id AS platform_id, p.name AS name, COUNT(*) AS count
+       FROM reservation_games rg
+       JOIN reservations r ON r.id = rg.reservation_id
+       JOIN game_platforms gp ON gp.game_id = rg.game_id
+       JOIN platforms p ON p.id = gp.platform_id
+      WHERE r.status <> 'cancelled' AND r.date >= ?
+      GROUP BY p.id
+      ORDER BY count DESC, p.name`,
+    since
+  ).map((row) => ({
+    platform_id: row.platform_id,
+    name: row.name,
+    count: Number(row.count),
+    share:
+      totalSelections > 0
+        ? Math.round((Number(row.count) / totalSelections) * 1000) / 1000
+        : 0,
+  }));
+  return {
+    days: windowDays,
+    since,
+    total_selections: totalSelections,
+    total_reservations: Number(totals.reservations),
+    top,
+    zero,
+    platform_share: platformShare,
   };
 }
 
@@ -2299,6 +2390,28 @@ function validateCreateBody(body) {
     fields.player_usernames = "Enviá la lista de jugadores (registrados o invitados).";
   }
 
+  let gameIds = [];
+  if (body.game_ids !== undefined && body.game_ids !== null) {
+    if (!Array.isArray(body.game_ids)) {
+      fields.game_ids = "game_ids debe ser un arreglo.";
+    } else {
+      const seen = new Set();
+      for (const value of body.game_ids) {
+        if (typeof value !== "string" || value.trim().length === 0 || value.length > 120) {
+          fields.game_ids = "Cada juego debe ser un identificador válido.";
+          break;
+        }
+        const id = value.trim();
+        if (seen.has(id)) continue;
+        seen.add(id);
+        gameIds.push(id);
+      }
+      if (gameIds.length > 15) {
+        fields.game_ids = "Como máximo se pueden elegir 15 juegos por reserva.";
+      }
+    }
+  }
+
   let boxIds = null;
   if (body.box_ids !== undefined && body.box_ids !== null) {
     if (!Array.isArray(body.box_ids)) {
@@ -2347,6 +2460,7 @@ function validateCreateBody(body) {
     players,
     teamPlayers,
     teamSize,
+    gameIds,
     boxIds,
     paymentApproved,
     notes,
@@ -2520,6 +2634,30 @@ function prepareReservation(input) {
     );
   }
 
+  const games = [];
+  if (input.gameIds && input.gameIds.length > 0) {
+    const placeholders = input.gameIds.map(() => "?").join(", ");
+    const rows = all(
+      "SELECT id, title, is_active FROM games WHERE id IN (" + placeholders + ")",
+      ...input.gameIds
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const [position, gameId] of input.gameIds.entries()) {
+      const game = byId.get(gameId);
+      if (!game) {
+        fail(422, "El juego \"" + gameId + "\" no existe.", {
+          game_ids: "El juego seleccionado no existe.",
+        });
+      }
+      if (Number(game.is_active) !== 1) {
+        fail(422, "El juego \"" + gameId + "\" está archivado y no puede seleccionarse.", {
+          game_ids: "No se puede elegir un juego archivado.",
+        });
+      }
+      games.push({ id: gameId, title: game.title, is_active: 1, position });
+    }
+  }
+
   const slots = [];
   for (let index = 0; index < totalMinutes / slotDurationMinutes; index += 1) {
     const shifted = shiftDateTime(input.date, input.startTime, index * slotDurationMinutes);
@@ -2590,6 +2728,7 @@ function prepareReservation(input) {
     organizerId: organizer.id,
     players: members,
     playerCount,
+    games,
     hourlyPriceArs,
     totalPriceArs,
     settings,
@@ -2764,6 +2903,17 @@ function createReservationRecord(body) {
         );
       }
 
+      for (const game of prepared.games) {
+        run(
+          `INSERT INTO reservation_games (reservation_id, game_id, position, created_at)
+           VALUES (?, ?, ?, ?)`,
+          id,
+          game.id,
+          game.position,
+          nowIso
+        );
+      }
+
       // The claim runs last: a PK conflict aborts the whole reservation.
       try {
         for (const boxId of prepared.boxIds) {
@@ -2803,6 +2953,104 @@ function createReservationRecord(body) {
   } catch (error) {
     mapWriteError(error);
   }
+}
+
+function validateGameIdsBody(body) {
+  if (body.game_ids === undefined || body.game_ids === null) return [];
+  if (!Array.isArray(body.game_ids)) {
+    fail(400, "game_ids debe ser un arreglo.", { game_ids: "game_ids debe ser un arreglo." });
+  }
+  const seen = new Set();
+  const ids = [];
+  for (const value of body.game_ids) {
+    if (typeof value !== "string" || value.trim().length === 0 || value.length > 120) {
+      fail(400, "Cada juego debe ser un identificador válido.", {
+        game_ids: "Cada juego debe ser un identificador válido.",
+      });
+    }
+    const id = value.trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  if (ids.length > 15) {
+    fail(400, "Como máximo se pueden elegir 15 juegos por reserva.", {
+      game_ids: "Máximo 15 juegos.",
+    });
+  }
+  return ids;
+}
+
+function replaceReservationGames(id, gameIds, actor) {
+  const selected = [];
+  if (gameIds.length > 0) {
+    const placeholders = gameIds.map(() => "?").join(", ");
+    const rows = all(
+      "SELECT id, title, is_active FROM games WHERE id IN (" + placeholders + ")",
+      ...gameIds
+    );
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const [position, gameId] of gameIds.entries()) {
+      const game = byId.get(gameId);
+      if (!game) {
+        fail(422, "El juego \"" + gameId + "\" no existe.", {
+          game_ids: "El juego seleccionado no existe.",
+        });
+      }
+      if (Number(game.is_active) !== 1) {
+        fail(422, "El juego \"" + gameId + "\" está archivado y no puede seleccionarse.", {
+          game_ids: "No se puede elegir un juego archivado.",
+        });
+      }
+      selected.push({ id: gameId, title: game.title, is_active: 1, position });
+    }
+  }
+  const previous = all(
+    "SELECT game_id FROM reservation_games WHERE reservation_id = ? ORDER BY position",
+    id
+  );
+  const previousPrimary = previous.length > 0 ? previous[0].game_id : null;
+  const nowIso = new Date().toISOString();
+  run("DELETE FROM reservation_games WHERE reservation_id = ?", id);
+  for (const game of selected) {
+    run(
+      `INSERT INTO reservation_games (reservation_id, game_id, position, created_at)
+       VALUES (?, ?, ?, ?)`,
+      id,
+      game.id,
+      game.position,
+      nowIso
+    );
+  }
+  const nextPrimary = selected.length > 0 ? selected[0].id : null;
+  if ((previousPrimary ?? "") !== (nextPrimary ?? "")) {
+    run(
+      `INSERT INTO reservation_events
+         (id, reservation_id, type, actor_profile_id, actor_role, message, created_at, read_at)
+       VALUES (?, ?, 'reservation.primary_game_changed', ?, ?, ?, ?, NULL)`,
+      randomUUID(),
+      id,
+      actor === "admin" ? "admin-local" : null,
+      actor === "admin" ? "admin" : null,
+      "Juego primario: " + (previousPrimary ?? "ninguno") + " -> " + (nextPrimary ?? "ninguno"),
+      nowIso
+    );
+  }
+  return selected;
+}
+
+function updateReservationGamesRecord(id, body) {
+  const current = reservationById(id);
+  if (!current) fail(404, "No existe la reserva " + id + ".");
+  const gameIds = validateGameIdsBody(body);
+  try {
+    withWriteTransaction(() => {
+      replaceReservationGames(id, gameIds, "admin");
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return reservationById(id);
 }
 
 function approveReservationPayment(id, body) {
@@ -3376,6 +3624,20 @@ function handleGet(url, response) {
     sendJson(response, 200, availabilityFor(date, start, duration, teamSize));
     return;
   }
+  if (url.pathname === "/api/analytics/games") {
+    const daysRaw = url.searchParams.get("days");
+    let days = 30;
+    if (daysRaw !== null) {
+      const parsed = Number(daysRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) {
+        sendJson(response, 400, { error: "Parametro days invalido; se espera 1..365." });
+        return;
+      }
+      days = parsed;
+    }
+    sendJson(response, 200, gamesAnalytics(days));
+    return;
+  }
   const messagesMatch = /^\/api\/reservations\/([^/]+)\/messages$/.exec(url.pathname);
   if (messagesMatch) {
     sendJson(response, 200, reservationMessages(routeId(messagesMatch[1])));
@@ -3502,6 +3764,19 @@ async function handlePost(request, url, response) {
     }
     if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
     sendJson(response, 201, addReservationPlayer(id, body));
+    return;
+  }
+
+  const gamesMatch = /^\/api\/reservations\/([^/]+)\/games$/.exec(pathname);
+  if (gamesMatch) {
+    let id;
+    try {
+      id = decodeURIComponent(gamesMatch[1]);
+    } catch {
+      fail(400, "Identificador de reserva inválido.");
+    }
+    if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
+    sendJson(response, 200, updateReservationGamesRecord(id, body));
     return;
   }
 
@@ -3974,6 +4249,8 @@ export {
   availabilityFor,
   reservationRows,
   reservationRowsRange,
+  gamesAnalytics,
+  updateReservationGamesRecord,
   closeAdminDb,
   HttpError,
   AgentError,

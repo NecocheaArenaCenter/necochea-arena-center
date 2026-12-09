@@ -80,6 +80,29 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
           <dt>PCs</dt>
           <dd>{row.boxes.length > 0 ? row.boxes.join(", ") : "-"}</dd>
         </div>
+        {row.games && row.games.length > 0 ? (
+          <div className="detail-cell detail-cell--wide">
+            <dt>Juegos</dt>
+            <dd>
+              <span className="chips">
+                {row.games.map((game, index) => (
+                  <span
+                    key={game.id}
+                    className={
+                      "chip" +
+                      (index === 0 ? " chip--accent" : "") +
+                      (game.is_active === 0 ? " chip--muted" : "")
+                    }
+                  >
+                    {game.title}
+                    {index === 0 ? " · Primario" : ""}
+                    {game.is_active === 0 ? " · archivado" : ""}
+                  </span>
+                ))}
+              </span>
+            </dd>
+          </div>
+        ) : null}
         <div className="detail-cell">
           <dt>Estado</dt>
           <dd>

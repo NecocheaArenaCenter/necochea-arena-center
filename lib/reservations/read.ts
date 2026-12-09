@@ -6,6 +6,7 @@ import type {
   PaymentMethod,
   PaymentStatus,
   PublicReservationSummary,
+  ReservationGame,
   ReservationStatus,
   SlotState,
 } from "./types";
@@ -259,7 +260,39 @@ async function boxesByReservation(
   return map;
 }
 
-function toPublicSummary(row: DatabaseRow, boxIds: string[]): PublicReservationSummary {
+async function gamesByReservation(
+  db: DatabaseClient,
+  reservationIds: readonly string[]
+): Promise<Map<string, ReservationGame[]>> {
+  const map = new Map<string, ReservationGame[]>();
+  if (reservationIds.length === 0) return map;
+  const wanted = new Set(reservationIds);
+  const result = await db.execute(
+    `SELECT rg.reservation_id, rg.game_id, rg.position, g.title, g.is_active
+       FROM reservation_games rg
+       JOIN games g ON g.id = rg.game_id
+      ORDER BY rg.position`
+  );
+  for (const row of result.rows) {
+    const reservationId = text(row, "reservation_id");
+    if (!wanted.has(reservationId)) continue;
+    const games = map.get(reservationId) ?? [];
+    games.push({
+      id: text(row, "game_id"),
+      title: text(row, "title"),
+      is_active: integer(row, "is_active"),
+      position: integer(row, "position"),
+    });
+    map.set(reservationId, games);
+  }
+  return map;
+}
+
+function toPublicSummary(
+  row: DatabaseRow,
+  boxIds: string[],
+  games: ReservationGame[]
+): PublicReservationSummary {
   return {
     id: text(row, "id"),
     date: text(row, "date"),
@@ -271,6 +304,7 @@ function toPublicSummary(row: DatabaseRow, boxIds: string[]): PublicReservationS
     paymentStatus: paymentStatus(row),
     paymentMethod: paymentMethod(row),
     boxIds,
+    games,
   };
 }
 
@@ -295,7 +329,14 @@ export async function getPublicReservationsForRange(
   );
   const ids = result.rows.map((row) => text(row, "id"));
   const boxes = await boxesByReservation(db, ids);
-  return result.rows.map((row) => toPublicSummary(row, boxes.get(text(row, "id")) ?? []));
+  const games = await gamesByReservation(db, ids);
+  return result.rows.map((row) =>
+    toPublicSummary(
+      row,
+      boxes.get(text(row, "id")) ?? [],
+      games.get(text(row, "id")) ?? []
+    )
+  );
 }
 
 /** Returns null for internal, overnight or cancelled reservations (public 404). */
@@ -313,5 +354,6 @@ export async function getPublicReservationById(
   const row = result.rows[0];
   if (!row) return null;
   const boxes = await boxesByReservation(db, [id]);
-  return toPublicSummary(row, boxes.get(id) ?? []);
+  const games = await gamesByReservation(db, [id]);
+  return toPublicSummary(row, boxes.get(id) ?? [], games.get(id) ?? []);
 }

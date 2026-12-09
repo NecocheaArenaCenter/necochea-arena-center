@@ -44,6 +44,7 @@ export interface ReservationRow {
   organizer_name: string;
   players: string[];
   boxes: string[];
+  games: ReservationGame[];
   allocation?: AllocationSummary;
   roster: RosterSlot[];
   events: ReservationEventRow[];
@@ -62,6 +63,13 @@ export interface RosterSlot {
   guest_name: string | null;
   phone?: string | null;
   attendance_status: string | null;
+}
+
+export interface ReservationGame {
+  id: string;
+  title: string;
+  is_active: number;
+  position: number;
 }
 
 export interface ReservationEventRow {
@@ -446,6 +454,7 @@ export interface CreateReservationPayload {
   player_usernames?: string[];
   team_size?: number;
   box_ids?: string[];
+  game_ids?: string[];
   payment_approved: boolean;
   notes?: string | null;
 }
@@ -453,6 +462,35 @@ export interface CreateReservationPayload {
 export interface ApiErrorPayload {
   error: string;
   fields?: Record<string, string>;
+}
+
+export interface GamesAnalyticsTop {
+  game_id: string;
+  title: string;
+  is_active: number;
+  count: number;
+}
+
+export interface GamesAnalyticsZero {
+  game_id: string;
+  title: string;
+}
+
+export interface GamesAnalyticsPlatformShare {
+  platform_id: string;
+  name: string;
+  count: number;
+  share: number;
+}
+
+export interface GamesAnalytics {
+  days: number;
+  since: string;
+  total_selections: number;
+  total_reservations: number;
+  top: GamesAnalyticsTop[];
+  zero: GamesAnalyticsZero[];
+  platform_share: GamesAnalyticsPlatformShare[];
 }
 
 export interface AvailabilityFreeBox {

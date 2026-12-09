@@ -1,6 +1,7 @@
 import { Fragment, useState, type ChangeEvent } from "react";
 import {
   ApiError,
+  fetchGamesAnalytics,
   fetchOverview,
   fetchPendingWelcomes,
   updateReservationStatus,
@@ -105,6 +106,7 @@ export function Dashboard({ date }: { date: string }) {
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const { data, loading, error } = useApi(() => fetchOverview(date), [date, refreshToken]);
   const pending = useApi(fetchPendingWelcomes, [refreshToken]);
+  const gamesAnalytics = useApi(() => fetchGamesAnalytics(30), [refreshToken]);
 
   function refresh() {
     setRefreshToken((token) => token + 1);
@@ -196,6 +198,49 @@ export function Dashboard({ date }: { date: string }) {
               </p>
             </Panel>
           </div>
+
+          <Panel title="Juegos" subtitle="Últimos 30 días · reservas no canceladas">
+            {gamesAnalytics.error ? (
+              <span className="detail-muted">{gamesAnalytics.error}</span>
+            ) : gamesAnalytics.loading || !gamesAnalytics.data ? (
+              <span className="detail-muted">Cargando analítica de juegos...</span>
+            ) : (
+              <div className="game-analytics">
+                <div>
+                  <span className="panel__note">Top 5 por reservas</span>
+                  {gamesAnalytics.data.top.length === 0 ? (
+                    <p className="detail-muted">Sin reservas con juegos en el período.</p>
+                  ) : (
+                    <ul className="analytics-list">
+                      {gamesAnalytics.data.top.map((game) => (
+                        <li key={game.game_id}>
+                          <span>
+                            {game.title}
+                            {game.is_active === 0 ? " · archivado" : ""}
+                          </span>
+                          <strong>{game.count}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <span className="panel__note">Activos sin reservas</span>
+                  {gamesAnalytics.data.zero.length === 0 ? (
+                    <p className="detail-muted">Todos los juegos activos tienen reservas.</p>
+                  ) : (
+                    <div className="chips">
+                      {gamesAnalytics.data.zero.map((game) => (
+                        <span key={game.game_id} className="chip chip--muted">
+                          {game.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </Panel>
         </Fragment>
       ) : null}
       {detailBox ? (

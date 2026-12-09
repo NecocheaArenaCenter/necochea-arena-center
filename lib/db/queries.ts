@@ -158,7 +158,8 @@ export async function getCalendarData(
 ) {
   const database = getDatabase();
   const [profileResult, boxResult, maintenanceResult, maintenanceBoxResult,
-    reservationResult, reservationPlayerResult, reservationBoxResult, pricingResult, settingsResult] =
+    reservationResult, reservationPlayerResult, reservationBoxResult, pricingResult, gameResult,
+    settingsResult] =
     await Promise.all([
       database.execute("SELECT id, username, full_name, is_demo FROM profiles ORDER BY username"),
       database.execute("SELECT id, side, number FROM pc_boxes ORDER BY side, number"),
@@ -178,6 +179,7 @@ export async function getCalendarData(
       database.execute("SELECT reservation_id, profile_id FROM reservation_players ORDER BY position"),
       database.execute("SELECT reservation_id, box_id FROM reservation_boxes ORDER BY position"),
       database.execute("SELECT player_count, label, hourly_price_ars, is_featured FROM pricing_tiers ORDER BY player_count"),
+      database.execute("SELECT id, title FROM games WHERE is_active = 1 ORDER BY position, title"),
       database.execute(
         `SELECT opening_time, closing_time, slot_duration_minutes
          FROM site_settings WHERE id = 1`
@@ -303,6 +305,10 @@ export async function getCalendarData(
     maintenance,
     reservations,
     pricing: pricingResult.rows.map(mapPricing),
+    games: gameResult.rows.map((row) => ({
+      id: stringValue(row.id, "id"),
+      title: stringValue(row.title, "title"),
+    })),
     openingTime: stringValue(settings.opening_time, "opening_time"),
     closingTime: stringValue(settings.closing_time, "closing_time"),
     slotDurationMinutes: numberValue(settings.slot_duration_minutes, "slot_duration_minutes"),

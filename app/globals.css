@@ -4519,6 +4519,8 @@ a {
   display: grid;
   gap: 6px;
   margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
 }
 .booking-form label.booking-form__game-option {
   display: flex;

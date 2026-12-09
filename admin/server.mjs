@@ -2988,6 +2988,12 @@ function validateGameIdsBody(body) {
 }
 
 function replaceReservationGames(id, gameIds, actor) {
+  const previous = all(
+    "SELECT game_id FROM reservation_games WHERE reservation_id = ? ORDER BY position",
+    id
+  );
+  const previousPrimary = previous.length > 0 ? previous[0].game_id : null;
+  const previousIds = new Set(previous.map((row) => row.game_id));
   const selected = [];
   if (gameIds.length > 0) {
     const placeholders = gameIds.map(() => "?").join(", ");
@@ -3003,7 +3009,7 @@ function replaceReservationGames(id, gameIds, actor) {
           game_ids: "El juego seleccionado no existe.",
         });
       }
-      if (Number(game.is_active) !== 1) {
+      if (Number(game.is_active) !== 1 && !previousIds.has(gameId)) {
         fail(422, "El juego \"" + gameId + "\" está archivado y no puede seleccionarse.", {
           game_ids: "No se puede elegir un juego archivado.",
         });
@@ -3011,11 +3017,6 @@ function replaceReservationGames(id, gameIds, actor) {
       selected.push({ id: gameId, title: game.title, is_active: 1, position });
     }
   }
-  const previous = all(
-    "SELECT game_id FROM reservation_games WHERE reservation_id = ? ORDER BY position",
-    id
-  );
-  const previousPrimary = previous.length > 0 ? previous[0].game_id : null;
   const nowIso = new Date().toISOString();
   run("DELETE FROM reservation_games WHERE reservation_id = ?", id);
   for (const game of selected) {
@@ -3048,6 +3049,11 @@ function replaceReservationGames(id, gameIds, actor) {
 function updateReservationGamesRecord(id, body) {
   const current = reservationById(id);
   if (!current) fail(404, "No existe la reserva " + id + ".");
+  if (current.status === "cancelled" || current.status === "completed") {
+    fail(422, "No se pueden editar los juegos de una reserva cancelada o completada.", {
+      status: "Estado no permitido.",
+    });
+  }
   const gameIds = validateGameIdsBody(body);
   try {
     withWriteTransaction(() => {
@@ -3775,14 +3781,7 @@ async function handlePost(request, url, response) {
 
   const gamesMatch = /^\/api\/reservations\/([^/]+)\/games$/.exec(pathname);
   if (gamesMatch) {
-    let id;
-    try {
-      id = decodeURIComponent(gamesMatch[1]);
-    } catch {
-      fail(400, "Identificador de reserva inválido.");
-    }
-    if (id.length === 0 || id.length > 200) fail(400, "Identificador de reserva inválido.");
-    sendJson(response, 200, updateReservationGamesRecord(id, body));
+    sendJson(response, 200, updateReservationGamesRecord(routeId(gamesMatch[1]), body));
     return;
   }
 

@@ -115,7 +115,8 @@ function normalizeGameIds(value: readonly string[] | undefined): string[] {
 async function loadReservationGames(
   db: DatabaseClient | DatabaseTransaction,
   gameIds: readonly string[],
-  requireActive: boolean
+  requireActive: boolean,
+  allowArchivedIds?: ReadonlySet<string>
 ): Promise<ReservationGame[]> {
   if (gameIds.length === 0) return [];
   const placeholders = gameIds.map(() => "?").join(", ");
@@ -129,7 +130,7 @@ async function loadReservationGames(
     const row = byId.get(id);
     if (!row) throw new ValidationError(`El juego "${id}" no existe.`);
     const isActive = integerValue(row, "is_active");
-    if (requireActive && isActive !== 1) {
+    if (requireActive && isActive !== 1 && !allowArchivedIds?.has(id)) {
       throw new ValidationError(`El juego "${id}" está archivado y no puede seleccionarse.`);
     }
     return { id, title: textValue(row, "title"), is_active: isActive, position };
@@ -607,11 +608,17 @@ export async function updateReservationGames(
   const transaction = await deps.db.transaction("write");
   try {
     const reservation = await transaction.execute(
-      "SELECT id FROM reservations WHERE id = ?",
+      "SELECT id, status FROM reservations WHERE id = ?",
       [reservationId]
     );
     if (!reservation.rows[0]) {
       throw new ValidationError(`La reserva "${reservationId}" no existe.`);
+    }
+    const currentStatus = textValue(reservation.rows[0], "status");
+    if (currentStatus === "cancelled" || currentStatus === "completed") {
+      throw new ValidationError(
+        "No se pueden editar los juegos de una reserva cancelada o completada."
+      );
     }
     const previous = await transaction.execute(
       "SELECT game_id, position FROM reservation_games WHERE reservation_id = ? ORDER BY position",
@@ -619,7 +626,10 @@ export async function updateReservationGames(
     );
     const previousPrimary =
       previous.rows.length > 0 ? textValue(previous.rows[0], "game_id") : null;
-    const games = await loadReservationGames(transaction, normalized, true);
+    const previousIds = new Set<string>(
+      previous.rows.map((row) => textValue(row, "game_id"))
+    );
+    const games = await loadReservationGames(transaction, normalized, true, previousIds);
 
     await transaction.execute("DELETE FROM reservation_games WHERE reservation_id = ?", [
       reservationId,

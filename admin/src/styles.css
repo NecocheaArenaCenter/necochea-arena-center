@@ -3184,6 +3184,8 @@ button.occ:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
 }
 .game-option {
   display: flex;

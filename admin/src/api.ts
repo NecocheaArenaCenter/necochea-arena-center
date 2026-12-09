@@ -173,11 +173,6 @@ export const cancelReservation = (id: string, reason?: string | null) =>
 export const addReservationPlayer = (id: string, payload: AddPlayerPayload) =>
   post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/players`, payload);
 
-export const updateReservationGames = (id: string, gameIds: string[]) =>
-  post<ReservationRow>(`/api/reservations/${encodeURIComponent(id)}/games`, {
-    game_ids: gameIds,
-  });
-
 export const createPlatform = (payload: PlatformInput) =>
   post<Platform>("/api/platforms", payload);
 export const updatePlatform = (id: string, payload: Partial<PlatformInput>) =>

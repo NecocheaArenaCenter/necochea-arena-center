@@ -460,7 +460,10 @@ export function ReservationForm({
             <button
               type="button"
               className="button button--sm"
-              onClick={() => setSelectedGameIds([])}
+              onClick={() => {
+                setSelectedGameIds([]);
+                clearField("game_ids");
+              }}
             >
               Limpiar selección
             </button>

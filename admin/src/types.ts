@@ -486,6 +486,7 @@ export interface GamesAnalyticsPlatformShare {
 export interface GamesAnalytics {
   days: number;
   since: string;
+  until: string;
   total_selections: number;
   total_reservations: number;
   top: GamesAnalyticsTop[];

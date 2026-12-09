@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 status: active
 description: Referencia completa del esquema SQLite/libSQL de NAC, ERD por dominio y revisión de diseño priorizada.
 tags: [design, base-de-datos, erd, sqlite, libsql, revision]
-version: 1.2
+version: 1.3
 doc_language: spanish
 ---
 

@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-05
+last_updated: 2026-12-09
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.2
+version: 1.3
 doc_language: spanish
 ---
 
@@ -1371,7 +1371,7 @@ queda como trabajo futuro.
 - **Alta de reserva.** `POST /api/reservations` acepta `game_ids` ordenados (0 a 15, deduplicados
   conservando la primera aparición, solo juegos activos) y la respuesta incluye `games` con
   `id/title/is_active/position`. La selección se escribe en la misma transacción que la reserva.
-- **Edición.** `POST /api/reservations/:id/games` reemplaza la selección en una transacción y registra
+- **Edición.** `POST /api/reservations/:id/games` reemplaza la selección en una transacción (rechaza reservas canceladas o completadas y conserva los juegos archivados ya asociados) y registra
   el cambio de primario en `reservation_events`. No emite comandos de PCs.
 - **UI.** `ReservationForm` muestra el selector debajo de Duración (antes del callout de
   disponibilidad), marca el primero como **Primario** y permite limpiar. El detalle renderiza chips e

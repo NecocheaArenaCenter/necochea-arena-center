@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 status: active
 description: Diseño del backend de reservas: escritura, disponibilidad transaccional, estados, API, pagos, cierre diario y caché LAN.
 tags: [design, reservas, backend, api, pagos, cierre-diario]
-version: 1.3
+version: 1.4
 ---
 
 # Backend de reservas — Diseño
@@ -1208,14 +1208,14 @@ de alta, el precio, la disponibilidad, el control de PCs ni los flujos de WhatsA
   `games` e índice por `game_id`. `created_at` es ISO-8601 UTC.
 - **Escritura transaccional.** `createReservation` valida y escribe la selección en la **misma**
   transacción que la reserva, jugadores, boxes y slots. `updateReservationGames` hace
-  DELETE + reinsertar en una transacción: nunca deja una selección parcial.
+  DELETE + reinsertar en una transacción: nunca deja una selección parcial. El update rechaza reservas canceladas o completadas (422).
 - **Contrato del juego primario.** La posición 0 es el juego primario. Es el que el futuro servicio
   de PCs precargará; los demás se cargan bajo demanda. **F25 no emite comandos de precarga ni toca
   `pc_commands`.** Cuando el primario cambia se registra `reservation.primary_game_changed` en
   `reservation_events` como rastro de auditoría para ese contrato.
 - **Validación.** `gameIds` es un arreglo opcional (0 permitido), se deduplica conservando la
   primera aparición, admite como máximo 15 juegos y solo acepta juegos con `is_active = 1` para
-  selecciones nuevas. Un juego archivado se rechaza al crear o actualizar, pero **sigue resolviéndose**
+  selecciones nuevas. Agregar un juego archivado se rechaza; uno ya asociado a la reserva se conserva al actualizar, y **sigue resolviéndose**
   en reservas existentes: las lecturas devuelven `id`, `title`, `is_active` y `position` ordenados
   por `position`.
 - **Cancelación.** La reserva cancelada conserva sus filas de `reservation_games` para auditoría,

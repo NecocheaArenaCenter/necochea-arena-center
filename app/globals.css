@@ -3272,6 +3272,30 @@ a {
   box-shadow: 0 22px 90px rgba(0, 0, 0, 0.28);
 }
 
+.booking-demo-notice {
+  display: block;
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  border: 1px solid rgba(243, 205, 105, 0.45);
+  border-left: 4px solid #f3cd69;
+  border-radius: 2px;
+  background: rgba(243, 205, 105, 0.1);
+  color: #f3f1e6;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.booking-demo-notice strong {
+  color: #f3cd69;
+}
+
+@media (max-width: 680px) {
+  .booking-demo-notice {
+    padding: 13px 14px;
+    font-size: 13px;
+  }
+}
+
 .booking-calendar--loading {
   min-height: 280px;
   display: grid;

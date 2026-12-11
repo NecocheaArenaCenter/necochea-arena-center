@@ -35,18 +35,6 @@ export async function signUpAction(
   _previousState: AuthFormState,
   formData: FormData
 ): Promise<AuthFormState> {
-  if (process.env.NODE_ENV !== "development") {
-    // Explicit operator decision: public signup stays disabled outside
-    // development until the real domain is configured (NEXT_PUBLIC_SITE_URL)
-    // and the operator lifts this gate. Activation is the assisted WhatsApp
-    // welcome link (an admin sends it after the manual signup), not the mail
-    // provider, so the old email-provider gate text no longer applies.
-    return {
-      error:
-        "El registro público todavía no está habilitado. Un administrador activa la cuenta con el enlace de bienvenida que te envía por WhatsApp.",
-    };
-  }
-
   const username = getText(formData, "username").toLowerCase();
   const fullName = getText(formData, "fullName");
   const phoneArea = getText(formData, "phoneArea");
@@ -149,10 +137,18 @@ export async function signUpAction(
     transaction.close();
   }
 
+  // The welcome link is only surfaced in development. In production an
+  // administrator sends it over WhatsApp; the public response never includes
+  // an activation URL.
+  const isDevelopment = process.env.NODE_ENV === "development";
+
   return {
-    success:
-      "Cuenta creada. Un administrador te va a enviar la bienvenida por WhatsApp. En desarrollo podés abrir el enlace de bienvenida.",
-    confirmationUrl: buildWelcomeLink(siteUrl, welcomeToken.token),
+    success: isDevelopment
+      ? "Cuenta creada. Un administrador te va a enviar la bienvenida por WhatsApp. En desarrollo podés abrir el enlace de bienvenida."
+      : "Cuenta creada. Un administrador te va a enviar la bienvenida por WhatsApp. Cuando la actives, vas a poder iniciar sesión.",
+    confirmationUrl: isDevelopment
+      ? buildWelcomeLink(siteUrl, welcomeToken.token)
+      : undefined,
   };
 }
 

@@ -710,6 +710,11 @@ export default function BookingCalendar({
 
   return (
     <div className="booking-calendar" id="calendario">
+      <p className="booking-demo-notice" role="note">
+        <strong>Reservas online en modo demo:</strong> todavía no se guardan. La apertura del
+        local está pendiente de confirmación. Por ahora coordinamos por WhatsApp.
+      </p>
+
       <div className="booking-calendar__header">
         <div className="booking-calendar__heading">
           <span className="booking-calendar__eyebrow">

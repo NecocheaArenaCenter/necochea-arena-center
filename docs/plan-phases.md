@@ -85,10 +85,9 @@ de juegos vive fuera de la base web.
   NULL). La activación emite `welcome_tokens` (solo SHA-256, un solo uso, TTL de siete días y
   rotación al reenviar) y un administrador envía por WhatsApp el enlace
   `/auth/callback?token=...` con la plantilla `bienvenida`. Migración `0013_phone_welcome.sql`.
-- **Gate de registro público:** sigue cerrado por decisión explícita del operador. Ya **no**
-  depende de un proveedor de correo: la activación es por teléfono + WhatsApp asistido (ver
-  [project.md](project.md), 2026-12-07). Un proveedor real de correo sigue **sin construir** y no
-  es requisito para levantar el gate.
+- **Registro público:** habilitado en producción (F27) con activación asistida por WhatsApp; el
+  enlace de bienvenida solo se muestra en desarrollo. Un proveedor real de correo sigue **sin
+  construir** y no es requisito.
 - **Numeración real de migraciones:** `0001`–`0013`; la lista vigente está en
   [design/database-schema.md](design/database-schema.md). Las referencias `0003`–`0011` que aparecen
   más abajo en las fases F1–F5 son del plan original y varias fueron consumidas por F5–F22; hay que

@@ -107,10 +107,9 @@ afuera vuelve a `/`.
 - Mantener `LIBSQL_AUTH_TOKEN` fuera del cliente y del control de versiones.
 - Los perfiles demo se guardan con `is_demo = 1`, sin credenciales y con unicidad separada de las
   cuentas reales.
-- El registro en producción permanece deshabilitado por decisión explícita: la activación ya es
-  asistida por WhatsApp (enlace de bienvenida), pero el operador debe configurar
-  `NEXT_PUBLIC_SITE_URL` con el dominio real y levantar el gate a mano. No se habilita al conectar
-  un proveedor de correo.
+- El registro está habilitado en producción: la activación es asistida por WhatsApp (enlace de
+  bienvenida) y `NEXT_PUBLIC_SITE_URL` debe apuntar al dominio real. La respuesta pública de alta
+  nunca incluye el enlace de activación; solo se muestra en desarrollo.
 - Las contraseñas nunca se muestran: el admin solo puede resetearlas a una temporal de un solo uso.
 
 ## Dependencies
@@ -124,8 +123,8 @@ afuera vuelve a `/`.
 
 - El diálogo de cuentas es WhatsApp: no hay proveedor de correo ni se asume uno. La bienvenida y la
   recuperación se envían desde el admin (wa.me o Copiar). El formulario `/recuperar` crea el token y
-  en desarrollo muestra el enlace local para pruebas. El registro real sigue bloqueado fuera de
-  desarrollo por decisión explícita (ver convenciones).
+  en desarrollo muestra el enlace local para pruebas. El alta pública queda pendiente de activación
+  hasta que el admin envía el enlace de bienvenida.
 - El enlace de bienvenida necesita `NEXT_PUBLIC_SITE_URL` apuntando al dominio real: con el valor por
   defecto (`http://localhost:3000`) el link solo funciona en la máquina de desarrollo. Además, el
   admin debe apuntar a la misma base SQLite/libSQL que el sitio, porque el token de bienvenida se

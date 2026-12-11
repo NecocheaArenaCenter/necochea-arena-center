@@ -39,9 +39,9 @@ Se requiere Node.js 22.13 o superior.
 
 ## Cuentas y roles
 
-- Registro: `/registro`. El usuario ingresa nick único, contraseña, nombre, teléfono y correo.
-- En desarrollo, el registro muestra un enlace local de confirmación de un solo uso, válido por 24
-  horas. El correo no se envía todavía.
+- Registro: `/registro`. El usuario ingresa nick único, contraseña, nombre, teléfono y correo. El
+  alta queda pendiente y un administrador envía por WhatsApp un enlace de bienvenida de un solo uso
+  (válido por siete días) para activar la cuenta. El login se bloquea hasta abrir ese enlace.
 - Acceso: `/login`, usando nick o correo y contraseña. La sesión se guarda en una cookie `HttpOnly`;
   la contraseña se almacena como hash scrypt.
 - Cuenta: `/cuenta`, requiere una sesión válida.
@@ -54,8 +54,8 @@ Se requiere Node.js 22.13 o superior.
   WHERE username = 'nick_del_admin' AND is_demo = 0;
   ```
 
-El registro en producción permanece deshabilitado hasta configurar un proveedor de correo real para
-la confirmación de cuentas. No se debe mostrar una confirmación si no se envió el correo.
+El registro público está habilitado en producción. La activación sigue siendo asistida por WhatsApp;
+el enlace de bienvenida solo se muestra en la respuesta de desarrollo y nunca en producción.
 
 
 ## Entorno de control de las 12 PCs (F18/F19)

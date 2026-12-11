@@ -92,11 +92,10 @@ docs/project.md              Entrada técnica canónica para agentes
   reescribir reservas históricas.
 - Las fixtures de `lib/mock-db/` se cargan en la base una sola vez; la base SQLite local no se
   comparte ni se publica en Git.
-- El registro público sigue deshabilitado fuera de desarrollo por decisión explícita del operador,
-  aunque la activación ya no depende de un proveedor de correo: el alta pide teléfono por partes,
+- El registro público está habilitado en producción (`/registro`). El alta pide teléfono por partes,
   deja el perfil pendiente (`profiles.phone_verified_at` NULL) y un administrador envía por WhatsApp
-  un enlace de bienvenida de un solo uso. Habilitarlo requiere configurar `NEXT_PUBLIC_SITE_URL` con
-  el dominio real y levantar el gate a mano.
+  un enlace de bienvenida de un solo uso; el login queda bloqueado hasta abrir ese enlace. El enlace
+  de bienvenida solo se muestra en la respuesta de desarrollo, nunca en producción.
 - Los juegos de una reserva son opcionales y no afectan precio ni disponibilidad. La selección se
   guarda ordenada en `reservation_games` (migración `0015`): la posición 0 es el juego primario
   (contrato de precarga futura de las PCs) y los juegos archivados se ocultan del selector pero siguen

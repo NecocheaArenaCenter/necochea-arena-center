@@ -163,8 +163,7 @@ export default function AuthForm({
 
           {isRegister && (
             <p className="auth-privacy-note">
-              Un administrador te envía la bienvenida por WhatsApp. En desarrollo podés abrir
-              el enlace de bienvenida desde acá.
+              Un administrador te envía la bienvenida por WhatsApp para activar la cuenta.
             </p>
           )}
 

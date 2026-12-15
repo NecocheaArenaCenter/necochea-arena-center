@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
@@ -94,7 +94,10 @@ docs/project.md              Entrada técnica canónica para agentes
   comparte ni se publica en Git.
 - El registro público está habilitado en producción (`/registro`). El alta pide teléfono por partes,
   deja el perfil pendiente (`profiles.phone_verified_at` NULL) y un administrador envía por WhatsApp
-  un enlace de bienvenida de un solo uso; el login queda bloqueado hasta abrir ese enlace. El enlace
+  un enlace de bienvenida de un solo uso (`/auth/welcome?token=...`); el login queda bloqueado hasta
+  activarlo. El GET de `/auth/welcome` solo muestra una página de confirmación y no consume el token;
+  el botón **Activar mi cuenta** envía la Server Action que lo consume, crea la sesión y redirige al
+  sitio. El enlace viejo `/auth/callback?token=...` redirige a `/auth/welcome` sin consumir. El enlace
   de bienvenida solo se muestra en la respuesta de desarrollo, nunca en producción.
 - Los juegos de una reserva son opcionales y no afectan precio ni disponibilidad. La selección se
   guarda ordenada en `reservation_games` (migración `0015`): la posición 0 es el juego primario

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseClient } from "../lib/db/driver";
 import { createPasswordHash } from "../lib/auth/password";
 import {
@@ -63,6 +63,10 @@ beforeEach(() => {
   createSessionMock.mockClear();
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("F21 reset link route", () => {
   it("opens a short-lived session and stores the HttpOnly reset cookie", async () => {
     const response = await GET(
@@ -97,5 +101,28 @@ describe("F21 reset link route", () => {
       "http://localhost:3000/recuperar?error=invalid"
     );
     expect(createSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps reset redirects on the configured site domain", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://necocheaarenacenter.com.ar");
+
+    const valid = await GET(
+      new NextRequest(`http://localhost:3000/recuperar/${rawToken}`),
+      { params: Promise.resolve({ token: rawToken }) }
+    );
+    expect(valid.status).toBe(307);
+    expect(valid.headers.get("location")).toBe(
+      "https://necocheaarenacenter.com.ar/?cuenta=cambiar-password&reset=1"
+    );
+    expect(valid.headers.get("location")).not.toContain("localhost");
+
+    const invalid = await GET(
+      new NextRequest("http://localhost:3000/recuperar/invalid-token"),
+      { params: Promise.resolve({ token: "invalid-token" }) }
+    );
+    expect(invalid.status).toBe(307);
+    expect(invalid.headers.get("location")).toBe(
+      "https://necocheaarenacenter.com.ar/recuperar?error=invalid"
+    );
   });
 });

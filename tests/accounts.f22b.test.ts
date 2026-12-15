@@ -136,9 +136,9 @@ describe("F22B welcome token helpers", () => {
     );
   });
 
-  it("builds an absolute callback link and renders the template body", () => {
+  it("builds an absolute welcome link and renders the template body", () => {
     const link = buildWelcomeLink("https://nac.example", "tok en/with+chars");
-    expect(link.startsWith("https://nac.example/auth/callback?token=")).toBe(true);
+    expect(link.startsWith("https://nac.example/auth/welcome?token=")).toBe(true);
     expect(new URL(link).searchParams.get("token")).toBe("tok en/with+chars");
 
     expect(renderWelcomeBody("Hola {link}", "https://nac.example/x")).toBe(
@@ -228,28 +228,25 @@ describe("F22B consumeWelcomeToken", () => {
   });
 });
 
-describe("F22B callback route with a welcome token", () => {
-  it("activates the account, opens a session and redirects home", async () => {
+describe("F22B legacy callback route with a welcome token", () => {
+  it("redirects to the confirmation page without consuming the token", async () => {
     const account = await insertPendingAccount("route");
     const token = await insertWelcomeToken(account.profileId);
 
-    const first = await GET(
+    const response = await GET(
       new NextRequest(`http://localhost:3000/auth/callback?token=${token.token}`)
     );
-    expect(first.status).toBe(307);
-    expect(first.headers.get("location")).toBe("http://localhost:3000/");
-    expect(createSessionMock).toHaveBeenCalledTimes(1);
-    expect(createSessionMock).toHaveBeenCalledWith(account.profileId);
-    expect((await profileRow(account.profileId)).phone_verified_at).not.toBeNull();
-    expect((await accountRow(account.profileId)).email_verified_at).not.toBeNull();
-
-    const second = await GET(
-      new NextRequest(`http://localhost:3000/auth/callback?token=${token.token}`)
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `http://localhost:3000/auth/welcome?token=${encodeURIComponent(token.token)}`
     );
-    expect(second.status).toBe(307);
-    expect(second.headers.get("location")).toBe(
-      "http://localhost:3000/login?error=confirmation"
-    );
-    expect(createSessionMock).toHaveBeenCalledTimes(1);
+    expect(createSessionMock).not.toHaveBeenCalled();
+    expect((await profileRow(account.profileId)).phone_verified_at).toBeNull();
+    expect((await accountRow(account.profileId)).email_verified_at).toBeNull();
+    const stored = await context.db.execute({
+      sql: "SELECT used_at FROM welcome_tokens WHERE id = ?",
+      args: [token.id],
+    });
+    expect(stored.rows[0]?.used_at).toBeNull();
   });
 });

@@ -65,7 +65,7 @@ export async function signUpAction(
 
   const siteUrl = resolveSiteUrl();
   try {
-    const url = new URL("/auth/callback", siteUrl);
+    const url = new URL("/auth/welcome", siteUrl);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       throw new Error("Unsupported site URL protocol.");
     }

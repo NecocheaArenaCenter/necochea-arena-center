@@ -57,8 +57,9 @@ y la generación de mensajes por reserva que consume el panel de administración
 | `bienvenida` | Bienvenida por WhatsApp | `{nick}`, `{link}`, `{sitio}` |
 | `olvido` | Recuperación de contraseña por WhatsApp | `{nick}`, `{link}`, `{sitio}` |
 
-`bienvenida` se usa en el alta asistida: el admin genera un enlace `/auth/callback?token=...` y lo
-envía por WhatsApp. `{link}` es el enlace de bienvenida y `{sitio}` el origen del sitio
+`bienvenida` se usa en el alta asistida: el admin genera un enlace `/auth/welcome?token=...` y lo
+envía por WhatsApp. El GET de esa página muestra la confirmación sin consumir el token; el botón
+**Activar mi cuenta** lo consume. `{link}` es el enlace de bienvenida y `{sitio}` el origen del sitio
 (`NEXT_PUBLIC_SITE_URL`). `{nick}` permite saludar por nombre.
 
 `olvido` se usa en la recuperación asistida: el admin genera un token de un solo uso con
@@ -174,10 +175,12 @@ El alta de jugador y el alta asistida desde el admin piden el teléfono en tres 
 ### Bienvenida y activación (F22b/F24)
 
 La bienvenida es la única plantilla de activación. El enlace
-`/auth/callback?token=...` marca `phone_verified_at` y `email_verified_at` (este último queda como
-dato histórico), crea la sesión y deja la cuenta operativa. El login ya no exige confirmación de
-correo: exige que la cuenta esté activada por el enlace de bienvenida (`phone_verified_at` no nulo).
-Las cuentas creadas por el admin nacen activas.
+`/auth/welcome?token=...` abre una página de confirmación que no consume el token en el GET; al
+pulsar **Activar mi cuenta**, la Server Action lo consume, marca `phone_verified_at` y
+`email_verified_at` (este último queda como dato histórico), crea la sesión y deja la cuenta
+operativa. El viejo `/auth/callback?token=...` redirige a `/auth/welcome` sin consumir. El login ya
+no exige confirmación de correo: exige que la cuenta esté activada por el enlace de bienvenida
+(`phone_verified_at` no nulo). Las cuentas creadas por el admin nacen activas.
 
 ## Admin API
 

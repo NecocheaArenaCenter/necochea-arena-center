@@ -16,7 +16,8 @@ describe("F14 post-login landing", () => {
   });
 
   it("redirects email confirmation by mustChangePassword to the forced change or home", () => {
-    const source = readSource("app/auth/callback/route.ts");
+    const source = readSource("app/auth/welcome/actions.ts");
+    expect(source.includes("consumeWelcomeToken")).toBe(true);
     expect(source.includes("consumeEmailVerificationToken")).toBe(true);
     expect(source.includes("mustChangePassword")).toBe(true);
     expect(source.includes('mustChangePassword ? "/?cuenta=cambiar-password" : "/"')).toBe(true);

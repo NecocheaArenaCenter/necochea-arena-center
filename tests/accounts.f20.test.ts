@@ -14,9 +14,9 @@ describe("F20 account panel over the home", () => {
     );
     expect(actions.includes('"/cuenta/cambiar-password" : "/"')).toBe(false);
 
-    const callback = readSource("app/auth/callback/route.ts");
+    const welcome = readSource("app/auth/welcome/actions.ts");
     expect(
-      callback.includes('mustChangePassword ? "/?cuenta=cambiar-password" : "/"')
+      welcome.includes('mustChangePassword ? "/?cuenta=cambiar-password" : "/"')
     ).toBe(true);
   });
 

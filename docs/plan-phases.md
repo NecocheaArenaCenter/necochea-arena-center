@@ -84,7 +84,9 @@ de juegos vive fuera de la base web.
   `15`; se guarda canónico como `+549...` y el perfil queda pendiente (`profiles.phone_verified_at`
   NULL). La activación emite `welcome_tokens` (solo SHA-256, un solo uso, TTL de siete días y
   rotación al reenviar) y un administrador envía por WhatsApp el enlace
-  `/auth/callback?token=...` con la plantilla `bienvenida`. Migración `0013_phone_welcome.sql`.
+  `/auth/welcome?token=...` (originalmente `/auth/callback?token=...`; F31 lo cambió a una
+  página de confirmación que no consume en el GET) con la plantilla `bienvenida`. Migración
+  `0013_phone_welcome.sql`.
 - **Registro público:** habilitado en producción (F27) con activación asistida por WhatsApp; el
   enlace de bienvenida solo se muestra en desarrollo. Un proveedor real de correo sigue **sin
   construir** y no es requisito.

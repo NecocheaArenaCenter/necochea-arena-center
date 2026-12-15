@@ -168,7 +168,7 @@ describe("F22B pending welcome counter", () => {
 describe("F22B assisted WhatsApp welcome send", () => {
   it("creates a single-use link and records the send", async () => {
     const result = admin.sendWelcomeRecord(PENDING_ID);
-    expect(result.link.startsWith(SITE_URL + "/auth/callback?token=")).toBe(true);
+    expect(result.link.startsWith(SITE_URL + "/auth/welcome?token=")).toBe(true);
     expect(result.message.includes(result.link)).toBe(true);
     expect(result.whatsapp_digits).toBe("5492211234567");
     expect(result.phone_display).toBe("+54 9 221 1234567");

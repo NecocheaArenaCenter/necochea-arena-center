@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
 tags: [slice, generality, auth, sqlite, profiles]
-version: 3.0
+version: 3.1
 ---
 
 # Accounts - Slice Generalities
@@ -25,7 +25,10 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 
 - `app/auth/actions.ts` - Server Actions de registro, login y cierre de sesión.
 - `app/auth-form.tsx` y `app/auth-dialog.tsx` - formularios y presentación de acceso.
-- `app/auth/callback/route.ts` - retorno del enlace de bienvenida por WhatsApp.
+- `app/auth/welcome/page.tsx` y `app/auth/welcome/actions.ts` - página de confirmación y Server Action
+  que consume el enlace de bienvenida por WhatsApp.
+- `app/auth/callback/route.ts` - compatibilidad para enlaces viejos: redirige a `/auth/welcome` sin
+  consumir el token.
 - `app/cuenta/page.tsx` - redirección al panel de cuenta sobre el Home.
 - `app/cuenta/account-panel.tsx` - panel de perfil, contraseña y reservas superpuesto al Home.
 - `app/booking-calendar-loader.tsx` - lectura del rol para determinar el acceso al historial.
@@ -52,7 +55,7 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
 - `admin/src/components/RecoveryLinkModal.tsx` - genera el enlace `/recuperar/<token>` y muestra el
   mensaje `olvido` para copiar o abrir en WhatsApp.
 - `lib/auth/welcome-token.mjs` - tokens de bienvenida: SHA-256, TTL de siete días, enlace
-  `/auth/callback` y cuerpo del mensaje con `{nick}`, `{link}` y `{sitio}`.
+  `/auth/welcome` y cuerpo del mensaje con `{nick}`, `{link}` y `{sitio}`.
 - `lib/auth/welcome.ts` - consumo transaccional y de un solo uso del token de bienvenida.
 ## How it works
 
@@ -66,15 +69,19 @@ Desde F22B el alta real también guarda el teléfono como `+549<área><número>`
 piden por separado, sin el 15) y deja la cuenta con `profiles.phone_verified_at` en NULL, es decir
 pendiente. La activación normal es asistida: se emite un token de bienvenida de un solo uso
 (guardado solo como SHA-256, TTL de siete días en `welcome_tokens`) y un administrador abre
-WhatsApp Web (`web.whatsapp.com/send`) con el teléfono del jugador y le envía el enlace `/auth/callback?token=...` junto con el
-mensaje `bienvenida` del catálogo. Al abrir el enlace se marcan `phone_verified_at` y
-`email_verified_at`, se crea la sesión y el usuario entra al sitio. El token usado no se puede
-reutilizar y el vencido se elimina. El enlace de correo anterior queda solo como respaldo
-histórico: si el token no es de bienvenida, el callback intenta el flujo de
-`email_verification_tokens`. El login no depende de `email_verified_at`: exige que
-`phone_verified_at` no sea nulo, es decir una cuenta activada por el enlace de bienvenida. Las
-cuentas creadas por el admin nacen con `phone_verified_at` completo y quedan activas. En desarrollo
-el enlace de bienvenida se muestra en la pantalla de registro.
+WhatsApp Web (`web.whatsapp.com/send`) con el teléfono del jugador y le envía el enlace
+`/auth/welcome?token=...` junto con el mensaje `bienvenida` del catálogo. El GET de `/auth/welcome`
+solo muestra una página de confirmación (`robots: noindex`) con el botón **Activar mi cuenta** y no
+consume el token, no crea sesión ni modifica la base: las vistas previas de WhatsApp y los bots no
+pueden agotar el enlace. Al enviar el formulario, la Server Action consume el token de bienvenida
+(o, como respaldo histórico, `email_verification_tokens`), marca `phone_verified_at` y
+`email_verified_at`, crea la sesión y redirige a `/` (o `/?cuenta=cambiar-password` si corresponde).
+El enlace `/auth/callback?token=...` anterior queda como compatibilidad: redirige a `/auth/welcome`
+sin consumir el token y sin tocar la base. El token usado no se puede reutilizar y el vencido se
+elimina. El login no depende de `email_verified_at`: exige que `phone_verified_at` no sea nulo, es
+decir una cuenta activada por el enlace de bienvenida. Las cuentas creadas por el admin nacen con
+`phone_verified_at` completo y quedan activas. En desarrollo el enlace de bienvenida se muestra en
+la pantalla de registro.
 
 Un reset desde el admin genera una contraseña temporal de 10 caracteres, guarda solo su hash scrypt
 y marca `auth_accounts.must_change_password = 1`. El login redirige a `/?cuenta=cambiar-password`,

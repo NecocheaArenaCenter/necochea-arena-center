@@ -1,4 +1,3 @@
-import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseClient } from "../lib/db/driver";
 import { createWelcomeToken } from "../lib/auth/welcome-token.mjs";
@@ -30,7 +29,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { signInAction, signUpAction } from "../app/auth/actions";
-import { GET } from "../app/auth/callback/route";
+import { activateWelcomeAction } from "../app/auth/welcome/actions";
 
 const CREATED_AT = "2030-01-01T00:00:00.000Z";
 const SITE_URL = "https://necocheaarenacenter.com.ar";
@@ -164,7 +163,7 @@ describe("F27 public signup in production", () => {
 
     expect(state.error).toBeUndefined();
     expect(state.confirmationUrl).toBeDefined();
-    expect(state.confirmationUrl).toContain(`${SITE_URL}/auth/callback?token=`);
+    expect(state.confirmationUrl).toContain(`${SITE_URL}/auth/welcome?token=`);
   });
 });
 
@@ -180,16 +179,13 @@ describe("F27 pending activation flow", () => {
     expect((await profileRow(account.username)).phone_verified_at).toBeNull();
   });
 
-  it("validates the welcome callback and then allows sign-in", async () => {
+  it("validates the welcome confirmation action and then allows sign-in", async () => {
     const account = await insertAccount("welcome");
     const token = await insertWelcomeToken(account.profileId);
 
-    const response = await GET(
-      new NextRequest(`http://localhost:3000/auth/callback?token=${token.token}`)
-    );
-
-    expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("http://localhost:3000/");
+    const form = new FormData();
+    form.set("token", token.token);
+    await expect(activateWelcomeAction(form)).rejects.toThrow("NEXT_REDIRECT:/");
     expect(createSessionMock).toHaveBeenCalledWith(account.profileId);
     expect((await profileRow(account.username)).phone_verified_at).not.toBeNull();
 

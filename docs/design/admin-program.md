@@ -749,9 +749,13 @@ Nos vemos en el local.
 ```
 
 Placeholders: `{nick}`, `{link}`, `{expiryHours}`, `{siteName}` (opcional). El enlace se arma como
-`${NEXT_PUBLIC_SITE_URL}/auth/callback?token=...`; el callback consume el token, marca
-`email_verified_at` y crea la sesión. Es un **auto-login**: el usuario no vuelve a escribir la
-contraseña.
+`${NEXT_PUBLIC_SITE_URL}/auth/welcome?token=...`. El GET de `/auth/welcome` solo muestra una página
+de confirmación (`robots: noindex`) con el botón **Activar mi cuenta** y no consume el token, no
+crea sesión ni modifica la base; el formulario envía una Server Action que consume el token, marca
+`email_verified_at` (y `phone_verified_at` en la bienvenida asistida) y crea la sesión. En
+producción el flujo de bienvenida por WhatsApp usa el mismo enlace; `/auth/callback?token=...` queda
+como compatibilidad y redirige a `/auth/welcome` sin consumir. Es un **auto-login**: el usuario no
+vuelve a escribir la contraseña.
 
 Reglas:
 
@@ -837,10 +841,12 @@ sequenceDiagram
   W->>P: correo crítico (bienvenida + enlace)
   P-->>U: correo con enlace
   Note over W,U: si el proveedor falla, el alta sigue y se ofrece reenvío
-  U->>C: clic en el enlace
+  U->>C: clic en el enlace /auth/welcome?token=...
+  C-->>U: confirmación (no consume)
+  U->>C: enviar "Activar mi cuenta"
   C->>DB: consumir token y marcar email_verified_at
   C->>S: createSession (cookie HttpOnly)
-  S-->>U: redirect /cuenta
+  S-->>U: redirect /
   U->>W: reservar (ya logueado)
 ```
 
@@ -855,7 +861,8 @@ El flujo de token y sesión ya está implementado; lo que falta es la entrega de
 | Validación y alta | `app/auth/actions.ts` -> `signUpAction` |
 | Token de 24 h | `randomBytes(32)`, `sha256`, fila en `email_verification_tokens` |
 | Consumo | `lib/auth/session.ts` -> `consumeEmailVerificationToken` |
-| Callback | `app/auth/callback/route.ts` |
+| Confirmación | `app/auth/welcome/page.tsx` (GET sin consumo) y `app/auth/welcome/actions.ts` (Server Action) |
+| Callback legado | `app/auth/callback/route.ts` (redirige a `/auth/welcome` sin consumir) |
 | Sesión | `lib/auth/session.ts` -> `createSession` (cookie HttpOnly `nac_session`) |
 | Login bloqueado sin verificar | `signInAction` exige `email_verified_at` no nulo |
 
@@ -866,8 +873,10 @@ Detalles verificados:
 - En desarrollo devuelve `confirmationUrl` con `?token=...`; en producción hoy **bloquea el registro**
   con un error explícito.
 - `consumeEmailVerificationToken` borra el token, valida vencimiento y marca `email_verified_at`.
-- `/auth/callback` consume el token, llama `createSession` y redirige a `/cuenta`; si falla, va a
-  `/login?error=confirmation`.
+- El GET de `/auth/welcome` no consume ni muta la base; el botón **Activar mi cuenta** envía la
+  Server Action que consume el token, llama `createSession` y redirige a `/` (o
+  `/?cuenta=cambiar-password`); si falla, va a `/login?error=confirmation`. El viejo
+  `/auth/callback?token=...` solo redirige a `/auth/welcome?token=...` sin consumir.
 - `createSession` guarda solo el hash en `auth_sessions` y setea la cookie HttpOnly, `SameSite=Lax`,
   `Secure` en producción, 30 días.
 - El calendario sigue siendo de prueba (`draftReservations`, "Confirmar reserva de prueba"); este
@@ -894,9 +903,10 @@ Detalles verificados:
 3. Commit. Si el commit falla, no hay correo ni cuenta.
 4. Renderiza `welcome_verify` con el enlace absoluto y llama al proveedor con timeout corto.
 5. Devuelve un mensaje genérico ("te enviamos un correo") y, si el envío falló, un botón de reenvío.
-6. El usuario abre el enlace; `/auth/callback` consume el token, marca `email_verified_at` y crea la
-   sesión.
-7. Redirige a `/cuenta`; desde ahí puede reservar.
+6. El usuario abre el enlace; `/auth/welcome` muestra la confirmación sin consumir el token. Al
+   pulsar **Activar mi cuenta**, la Server Action consume el token, marca `email_verified_at` y crea la
+   sesión. El legado `/auth/callback` solo redirige a `/auth/welcome`.
+7. Redirige a `/` (o `/?cuenta=cambiar-password`); desde ahí puede reservar.
 8. Si el enlace venció o ya se usó, `/login?error=confirmation` ofrece reenviar.
 
 ### 7.4 TTL y política de reenvío
@@ -917,7 +927,7 @@ Detalles verificados:
 |---|---|---|
 | Alta | `signUpAction` persiste perfil, cuenta y token. | Nada. |
 | Envío | Enlace local solo en desarrollo. | Enviar por proveedor en producción. |
-| Callback | Consume token y crea sesión. | Nada. |
+| Confirmación | `/auth/welcome` GET no consume; la Server Action consume el token y crea sesión. | Nada. |
 | Reenvío | No existe. | Acción/endpoint con rate limit y rotación. |
 | Producción | Bloqueada por `NODE_ENV !== 'development'`. | Habilitar con proveedor + dominio + C4. |
 | Observabilidad | `console.error`. | Log estructurado de envío/fallo. |

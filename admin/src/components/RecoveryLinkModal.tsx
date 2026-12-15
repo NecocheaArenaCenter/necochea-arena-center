@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiError, createRecoveryLink } from "../api";
 import type { Profile, RecoveryLinkResult } from "../types";
+import { buildWhatsAppUrl, WHATSAPP_WINDOW_NAME } from "../whatsapp";
 import { CopyButton } from "./CopyButton";
 import { Modal } from "./Modal";
 
@@ -40,10 +41,7 @@ export function RecoveryLinkModal({
 
   const whatsappHref =
     result && result.whatsapp_digits
-      ? "https://web.whatsapp.com/send?phone=" +
-        result.whatsapp_digits +
-        "&text=" +
-        encodeURIComponent(result.message)
+      ? buildWhatsAppUrl(result.whatsapp_digits, result.message)
       : null;
 
   return (
@@ -90,8 +88,7 @@ export function RecoveryLinkModal({
               <a
                 className="button button--sm button--primary"
                 href={whatsappHref}
-                target="_blank"
-                rel="noopener noreferrer"
+                target={WHATSAPP_WINDOW_NAME}
               >
                 Abrir WhatsApp Web
               </a>

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { downloadContact, normalizeContactPhone } from "../contact";
 import { shortDate } from "../format";
 import type { Profile } from "../types";
 import { Modal } from "./Modal";
@@ -17,7 +19,20 @@ export function UserDetailModal({
   onReset: (profile: Profile) => void;
   onRecover: (profile: Profile) => void;
 }) {
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const played = profile.games_played ?? [];
+  const contactPhone = normalizeContactPhone(profile.phone);
+
+  async function copyPhone() {
+    if (!contactPhone) return;
+    try {
+      await navigator.clipboard.writeText("+" + contactPhone);
+      setCopiedPhone(true);
+      window.setTimeout(() => setCopiedPhone(false), 2000);
+    } catch {
+      setCopiedPhone(false);
+    }
+  }
   const favorites = profile.favorite_games ?? [];
   const hasAccount = profile.is_demo !== 1 && profile.email !== null;
 
@@ -63,6 +78,34 @@ export function UserDetailModal({
               <dd>{shortDate(profile.created_at.slice(0, 10))}</dd>
             </div>
           </dl>
+
+          {contactPhone ? (
+            <div className="user-detail__actions">
+              <button
+                type="button"
+                className="button button--sm"
+                title="Descargar contacto (.vcf)"
+                onClick={() =>
+                  downloadContact({
+                    fullName: profile.full_name,
+                    username: profile.username,
+                    phone: profile.phone,
+                  })
+                }
+              >
+                Descargar contacto
+              </button>
+              <button type="button" className="button button--sm" onClick={copyPhone}>
+                {copiedPhone ? "Copiado ✓" : "Copiar número"}
+              </button>
+            </div>
+          ) : null}
+          {contactPhone ? (
+            <p className="form-hint">
+              Importá el .vcf en la agenda del teléfono para que WhatsApp Web/Desktop muestre el
+              nombre: WhatsApp no crea contactos desde un link.
+            </p>
+          ) : null}
 
           <div className="user-detail__password">
             <span className="form-field__label">Contraseña</span>

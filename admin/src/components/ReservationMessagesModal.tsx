@@ -3,6 +3,7 @@ import { fetchReservationMessages } from "../api";
 import { shortDate } from "../format";
 import { useApi } from "../useApi";
 import type { ReservationMessage, ReservationRow } from "../types";
+import { buildWhatsAppUrl, normalizeWhatsAppPhone, openWhatsApp, WHATSAPP_WINDOW_NAME } from "../whatsapp";
 import { CopyButton } from "./CopyButton";
 import { FetchState } from "./FetchState";
 import { Modal } from "./Modal";
@@ -14,21 +15,8 @@ function messageKey(message: ReservationMessage): string {
   );
 }
 
-/**
- * Fail closed: the server already sends a validated 13-digit AR mobile or null.
- * Only accept 11-15 digits after stripping so a raw phone can never produce a
- * bogus WhatsApp Web link.
- */
-function normalizePhone(phone: string | null): string | null {
-  if (!phone) return null;
-  const digits = phone.replace(/[^\d]/g, "");
-  return /^\d{11,15}$/.test(digits) ? digits : null;
-}
-
 function whatsappUrl(message: ReservationMessage): string | null {
-  const phone = normalizePhone(message.recipient_phone);
-  if (!phone) return null;
-  return "https://web.whatsapp.com/send?phone=" + phone + "&text=" + encodeURIComponent(message.body);
+  return buildWhatsAppUrl(message.recipient_phone, message.body);
 }
 
 function recipientLabel(message: ReservationMessage): string {
@@ -37,10 +25,6 @@ function recipientLabel(message: ReservationMessage): string {
     " @@" +
     message.recipient_name
   );
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function MessageCard({
@@ -52,8 +36,8 @@ function MessageCard({
   sent: boolean;
   onToggleSent: () => void;
 }) {
-  const phone = normalizePhone(message.recipient_phone);
-  const encodedBody = encodeURIComponent(message.body);
+  const phone = normalizeWhatsAppPhone(message.recipient_phone);
+  const url = whatsappUrl(message);
   const label =
     (message.recipient_type === "organizer" ? "Organizador" : "Jugador") +
     " · @" +
@@ -72,13 +56,12 @@ function MessageCard({
       </header>
       <pre className="message-preview">{message.body}</pre>
       <div className="message-card__actions">
-        {phone ? (
+        {url ? (
           <>
             <a
               className="button button--sm button--primary"
-              href={"https://web.whatsapp.com/send?phone=" + phone + "&text=" + encodedBody}
-              target="_blank"
-              rel="noopener noreferrer"
+              href={url}
+              target={WHATSAPP_WINDOW_NAME}
             >
               Abrir WhatsApp Web
             </a>
@@ -114,13 +97,14 @@ export function ReservationMessagesModal({
     [row.id]
   );
   const [sentKeys, setSentKeys] = useState<Set<string>>(() => new Set());
-  const [sending, setSending] = useState(false);
+  const [queueNext, setQueueNext] = useState(0);
   const [blocked, setBlocked] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
 
   const messages = data?.messages ?? [];
   const sentCount = messages.filter((message) => sentKeys.has(messageKey(message))).length;
   const reachable = messages.filter((message) => whatsappUrl(message) !== null);
+  const queueDone = reachable.length > 0 && queueNext >= reachable.length;
 
   function toggleSent(key: string) {
     setSentKeys((previous) => {
@@ -141,7 +125,7 @@ export function ReservationMessagesModal({
         (message) =>
           recipientLabel(message) +
           "\n" +
-          (normalizePhone(message.recipient_phone) ?? "sin teléfono") +
+          (normalizeWhatsAppPhone(message.recipient_phone) ?? "sin teléfono") +
           "\n" +
           message.body
       )
@@ -155,30 +139,37 @@ export function ReservationMessagesModal({
   }
 
   /**
-   * Best-effort sequential queue: opens each WhatsApp Web link in a new tab with a
-   * short gap. Browsers usually allow only the first tab opened from the click
-   * gesture, so the UI records whichever tabs actually opened and offers the
-   * copy / mark-all fallback when popups are blocked. There is no WhatsApp API.
+   * Guided single-tab queue (F33): one click opens exactly one reachable
+   * message (organizer / registered players; guests are excluded upstream) in
+   * the shared named WhatsApp Web tab and marks it sent. The next click opens
+   * the following message in that same tab. No timers fire multiple URLs: the
+   * operator sends in WhatsApp between clicks. Unreachable messages are
+   * already filtered out of `reachable`. There is no WhatsApp API.
    */
-  async function sendAll() {
-    if (reachable.length === 0) return;
-    setSending(true);
-    setBlocked(false);
-    for (const message of reachable) {
-      const url = whatsappUrl(message);
-      if (!url) continue;
-      const opened = window.open(url, "_blank");
-      if (opened) {
-        opened.opener = null;
-        const key = messageKey(message);
-        setSentKeys((previous) => new Set(previous).add(key));
-      } else {
-        setBlocked(true);
-      }
-      await delay(700);
+  function openNext() {
+    if (queueNext >= reachable.length) return;
+    const message = reachable[queueNext];
+    const url = whatsappUrl(message);
+    if (!url) {
+      setQueueNext((value) => value + 1);
+      return;
     }
-    setSending(false);
+    const opened = openWhatsApp(url);
+    if (!opened) {
+      setBlocked(true);
+      return;
+    }
+    setBlocked(false);
+    setSentKeys((previous) => new Set(previous).add(messageKey(message)));
+    setQueueNext((value) => value + 1);
   }
+
+  const queueLabel =
+    queueNext === 0
+      ? "Enviar todos"
+      : queueDone
+        ? "Todos abiertos ✓"
+        : "Abrir siguiente (" + (queueNext + 1) + "/" + reachable.length + ")";
 
   const subtitle =
     shortDate(row.date) +
@@ -214,10 +205,10 @@ export function ReservationMessagesModal({
               <button
                 type="button"
                 className="button button--sm button--primary"
-                onClick={sendAll}
-                disabled={sending || reachable.length === 0}
+                onClick={openNext}
+                disabled={reachable.length === 0 || queueDone}
               >
-                {sending ? "Enviando..." : "Enviar todos"}
+                {queueLabel}
               </button>
               <button type="button" className="button button--sm" onClick={copyAll}>
                 {copiedAll ? "Copiados ✓" : "Copiar todos"}
@@ -232,9 +223,16 @@ export function ReservationMessagesModal({
           </span>
           {blocked ? (
             <div className="callout callout--warn">
-              El navegador bloqueó algunas pestañas de WhatsApp. Probá con "Copiar todos" o
-              marcá los mensajes como enviados a mano.
+              El navegador bloqueó la pestaña de WhatsApp. Permití ventanas emergentes o probá con
+              "Copiar todos" / marcá los mensajes como enviados a mano.
             </div>
+          ) : null}
+          {reachable.length > 0 ? (
+            <p className="form-hint">
+              Cada clic abre un mensaje en la misma pestaña nombrada <code>nac-whatsapp</code> y lo
+              marca como enviado. Enviá el mensaje en WhatsApp antes de pasar al siguiente; no se
+              abren pestañas automáticamente.
+            </p>
           ) : null}
           {data.guest_names.length > 0 ? (
             <p className="form-hint">

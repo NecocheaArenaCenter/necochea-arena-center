@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { ApiError, fetchPendingWelcomes, sendWelcome } from "../api";
+import { downloadContact, normalizeContactPhone } from "../contact";
 import { shortDate } from "../format";
 import type { WelcomePendingRow, WelcomeSendResult } from "../types";
 import { useApi } from "../useApi";
+import { buildWhatsAppUrl, openWhatsApp, preopenWhatsAppTab, WHATSAPP_WINDOW_NAME } from "../whatsapp";
 import { CopyButton } from "./CopyButton";
 import { EmptyState } from "./EmptyState";
 import { FetchState } from "./FetchState";
@@ -14,19 +16,11 @@ function describeError(error: unknown): string {
   return String(error);
 }
 
-function whatsappUrl(result: WelcomeSendResult): string {
-  return (
-    "https://web.whatsapp.com/send?phone=" +
-    result.whatsapp_digits +
-    "&text=" +
-    encodeURIComponent(result.message)
-  );
-}
-
 /**
  * Assisted welcome: real signups that still have `phone_verified_at` NULL. The
  * admin generates a single-use link on the server and opens WhatsApp so the
  * conversation starts with the message ready. Resending rotates the token.
+ * Individual sends reuse the shared named WhatsApp Web tab (F33).
  */
 export function WelcomePendingModal({
   onClose,
@@ -40,24 +34,29 @@ export function WelcomePendingModal({
   const [sent, setSent] = useState<Record<string, WelcomeSendResult>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
 
   const rows = data ?? [];
 
   async function handleSend(row: WelcomePendingRow) {
-    // Open the tab synchronously so the browser keeps the user gesture; the URL
-    // is replaced once the server returns the digits and the message.
-    const popup = window.open("about:blank", "_blank");
+    // Pre-open the named tab synchronously so Firefox keeps the user gesture;
+    // the URL is replaced once the server returns the digits and the message.
+    const popup = preopenWhatsAppTab();
     setBusy(row.profile_id);
     setSendError(null);
     try {
       const result = await sendWelcome(row.profile_id);
-      const waUrl = whatsappUrl(result);
-      if (popup) {
-        // Detach the opener before navigating to the third-party WhatsApp page.
-        popup.opener = null;
-        popup.location.replace(waUrl);
+      const waUrl = buildWhatsAppUrl(result.whatsapp_digits, result.message);
+      if (waUrl) {
+        if (popup) {
+          // Detach the opener before navigating to the third-party WhatsApp page.
+          popup.opener = null;
+          popup.location.replace(waUrl);
+        } else {
+          openWhatsApp(waUrl);
+        }
       } else {
-        window.open(waUrl, "_blank");
+        popup?.close();
       }
       setSent((previous) => ({ ...previous, [row.profile_id]: result }));
       setReloadKey((value) => value + 1);
@@ -67,6 +66,20 @@ export function WelcomePendingModal({
       setSendError(describeError(caught));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function copyPhone(row: WelcomePendingRow) {
+    const phone = normalizeContactPhone(row.phone);
+    if (!phone) return;
+    try {
+      await navigator.clipboard.writeText("+" + phone);
+      setCopiedPhone(row.profile_id);
+      window.setTimeout(() => {
+        setCopiedPhone((current) => (current === row.profile_id ? null : current));
+      }, 2000);
+    } catch {
+      setCopiedPhone(null);
     }
   }
 
@@ -104,13 +117,44 @@ export function WelcomePendingModal({
                 {rows.map((row) => {
                   const result = sent[row.profile_id];
                   const working = busy === row.profile_id;
+                  const phone = normalizeContactPhone(row.phone);
+                  const waUrl = result
+                    ? buildWhatsAppUrl(result.whatsapp_digits, result.message)
+                    : null;
                   return (
                     <tr key={row.profile_id}>
                       <td>
                         <span className="table__primary">@{row.username}</span>
                         <span className="table__secondary">{row.full_name}</span>
                       </td>
-                      <td className="table__nowrap">{row.phone_display}</td>
+                      <td className="table__nowrap">
+                        <span className="welcome-phone">{row.phone_display}</span>
+                        {phone ? (
+                          <div className="welcome-actions">
+                            <button
+                              type="button"
+                              className="button button--sm"
+                              title="Descargar contacto (.vcf)"
+                              onClick={() =>
+                                downloadContact({
+                                  fullName: row.full_name,
+                                  username: row.username,
+                                  phone: row.phone,
+                                })
+                              }
+                            >
+                              Descargar contacto
+                            </button>
+                            <button
+                              type="button"
+                              className="button button--sm"
+                              onClick={() => copyPhone(row)}
+                            >
+                              {copiedPhone === row.profile_id ? "Copiado ✓" : "Copiar número"}
+                            </button>
+                          </div>
+                        ) : null}
+                      </td>
                       <td className="table__nowrap">
                         {shortDate(row.created_at.slice(0, 10))}
                       </td>
@@ -118,14 +162,15 @@ export function WelcomePendingModal({
                         {result ? (
                           <div className="welcome-actions">
                             <span className="chip chip--accent">Enviado ✓</span>
-                            <a
-                              className="button button--sm"
-                              href={whatsappUrl(result)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Abrir WhatsApp Web
-                            </a>
+                            {waUrl ? (
+                              <a
+                                className="button button--sm"
+                                href={waUrl}
+                                target={WHATSAPP_WINDOW_NAME}
+                              >
+                                Abrir WhatsApp Web
+                              </a>
+                            ) : null}
                             <CopyButton text={result.message} />
                             <button
                               type="button"
@@ -157,7 +202,10 @@ export function WelcomePendingModal({
       ) : null}
       <p className="form-hint">
         El link es de un solo uso y vence en 7 días. Reenviar genera un link nuevo y anula el
-        anterior.
+        anterior. Los botones de WhatsApp reutilizan la pestaña nombrada <code>nac-whatsapp</code>;
+        una pestaña abierta a mano no se adopta. WhatsApp no crea contactos desde un link: descargá
+        el .vcf e importalo en la agenda del teléfono para que WhatsApp Web/Desktop muestre el
+        nombre.
       </p>
     </Modal>
   );

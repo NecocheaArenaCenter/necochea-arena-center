@@ -3,7 +3,7 @@ last_updated: 2026-12-15
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.5
+version: 1.6
 doc_language: spanish
 ---
 
@@ -1456,3 +1456,42 @@ irreversible y mensaje `Usuario borrado` al completar.
   sus ids históricos tal cual estaban.
 - **Pruebas:** `tests/admin.f30.test.ts` cubre borrado completo, re-alta, 404, los cinco casos 409,
   ausencia de borrado parcial, rollback transaccional y verificaciones estáticas de la UI.
+
+## Anexo F33 - Pestaña de WhatsApp reutilizable y contacto vCard
+
+**Alcance implementado en el admin local.** Las acciones de WhatsApp para mensajes
+individuales reutilizan una única pestaña nombrada del navegador y los perfiles pueden descargarse
+como contacto vCard. No toca el sitio público, la base ni Cloudflare.
+
+- **Pestaña nombrada (`admin/src/whatsapp.ts`).** `WHATSAPP_WINDOW_NAME = "nac-whatsapp"` y
+  `openWhatsApp(url)` usan `window.open(url, WHATSAPP_WINDOW_NAME)` en lugar de `_blank`. Los
+  enlaces/anclas de `WelcomePendingModal`, `RecoveryLinkModal` y `ReservationMessagesModal`
+  apuntan a `target="nac-whatsapp"` (sin `rel="noopener noreferrer"` en estos destinos fijos de
+  `web.whatsapp.com`, para que el navegador reutilice el nombre). `WelcomePendingModal` preabre
+  la pestaña nombrada con `about:blank` dentro del gesto del clic (Firefox) y luego reemplaza la
+  URL; si el popup se bloquea, hace el fallback a la misma pestaña nombrada y conserva el estado
+  **Enviado ✓**. Una pestaña abierta manualmente por el usuario no tiene nombre y no se adopta:
+  el primer clic abre la pestaña `nac-whatsapp`.
+- **Cola "Enviar todos" de un solo chat.** En `ReservationMessagesModal`, cada clic abre
+  exactamente un mensaje alcanzable (organizador y jugadores registrados; los invitados sin
+  cuenta ya quedan excluidos) en la pestaña nombrada y lo marca como enviado. El botón pasa a
+  **Abrir siguiente (2/N)** y avanza en orden; al abrir el último muestra **Todos abiertos ✓**.
+  Los mensajes sin teléfono válido se saltean. No hay timers que disparen varias URLs: el
+  operador envía en WhatsApp entre clics. Se mantienen **Copiar todos**, **Marcar todos como
+  enviados** y el toggle **Enviado ✓** por mensaje; si el popup está bloqueado se muestra el
+  aviso y no se avanza la cola.
+- **Contacto vCard (`admin/src/contact.ts`).** `buildContactVCard({ fullName, username, phone })`
+  genera un vCard `VERSION:3.0` con fin de línea CRLF, valores escapados, `FN` igual a
+  `fullName (@username)` (o `@username` si falta el nombre), `N` razonable y
+  `TEL;TYPE=CELL;TYPE=VOICE:+<dígitos>` desde el teléfono canónico; devuelve `null` si no hay un
+  teléfono válido de 11-15 dígitos. `downloadContact(...)` arma un Blob
+  `text/vcard;charset=utf-8` y descarga `contacto-<username>.vcf`. Los botones compactos
+  **Descargar contacto** (tooltip `.vcf`) y **Copiar número** aparecen en `WelcomePendingModal`
+  (por fila pendiente, si hay teléfono) y en `UserDetailModal` (si el perfil tiene teléfono).
+  No se agrega ninguna tabla: los perfiles son la lista de contactos.
+- **Importación manual.** WhatsApp no puede crear contactos de la agenda desde un link. La UI y
+  `admin/README.md` indican que el dueño importe el `.vcf` en la agenda del teléfono para que
+  WhatsApp Web/Desktop muestre el nombre.
+- **Pruebas.** `tests/admin.f33.test.ts` cubre el helper de pestaña nombrada (sin `_blank`),
+  objetivos en los modales, la cola de envío sin timers, `FN`/`TEL`/CRLF/escape y teléfono
+  faltante del vCard, la descarga del Blob y la presencia de los botones en ambos modales.

@@ -312,6 +312,27 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
   y no borra nada. Al completar libera el nick y el correo para un nuevo registro.
 - **PCs:** 12 boxes demo (solo lectura) con sesión actual y próximas reservas, más la tarjeta **Pilot** de DarioPC (registrado/en línea, últimos comandos y acciones) que envía comandos cuando el agente está online. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
+## WhatsApp y contactos (F33)
+
+- **Pestaña nombrada:** los enlaces de WhatsApp para mensajes individuales (bienvenida,
+  recuperación y mensajes de reserva) usan la pestaña nombrada `nac-whatsapp`
+  (`src/whatsapp.ts`), no `_blank`. El primer clic abre esa pestaña y los siguientes reutilizan el
+  mismo chat. Una pestaña de WhatsApp Web abierta a mano no tiene nombre y no puede adoptarse.
+- **Enviar todos en un solo chat:** en el modal de mensajes de una reserva, **Enviar todos** abre
+  el primer mensaje alcanzable (organizador y jugadores registrados; los invitados sin cuenta no
+  reciben mensaje) y lo marca como enviado. El botón pasa a **Abrir siguiente (2/N)** y cada clic
+  abre el siguiente mensaje en la misma pestaña, marcándolo como enviado; al terminar muestra
+  **Todos abiertos ✓**. No hay timers abriendo pestañas: enviá en WhatsApp entre clics. Siguen
+  disponibles **Copiar todos**, **Marcar todos como enviados** y el toggle **Enviado ✓** por
+  mensaje.
+- **Contacto vCard:** **Descargar contacto** (tooltip `.vcf`) y **Copiar número** aparecen en
+  Bienvenidas pendientes (si la fila tiene teléfono) y en el detalle de usuario (si el perfil
+  tiene teléfono). El archivo `contacto-<username>.vcf` se genera con `VERSION:3.0`, `FN` con
+  nombre y `@usuario`, y `TEL` con el teléfono canónico. No se crea ninguna tabla: los perfiles
+  son la lista de contactos.
+- **Importación manual:** WhatsApp no puede crear contactos de la agenda desde un link. Importá
+  el `.vcf` en la agenda del teléfono (o contactos del sistema) para que WhatsApp Web/Desktop
+  muestre el nombre.
 ## Límites
 
 - Sin autenticación: la API del panel sigue sin login y escucha solo en loopback

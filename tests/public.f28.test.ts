@@ -91,14 +91,19 @@ describe("F28 admin content and messages wiring", () => {
   });
 
   it("opens WhatsApp Web links in welcome, recovery and reservation flows", () => {
+    const whatsapp = readSource("admin/src/whatsapp.ts");
+    expect(whatsapp.includes("https://web.whatsapp.com/send?phone=")).toBe(true);
+    expect(whatsapp.includes("wa.me")).toBe(false);
     for (const file of [
       "admin/src/components/WelcomePendingModal.tsx",
       "admin/src/components/RecoveryLinkModal.tsx",
       "admin/src/components/ReservationMessagesModal.tsx",
     ]) {
       const source = readSource(file);
-      expect(source.includes("https://web.whatsapp.com/send?phone=")).toBe(true);
+      expect(source.includes("../whatsapp")).toBe(true);
       expect(source.includes("wa.me")).toBe(false);
+      expect(source.includes("_blank")).toBe(false);
+      expect(source.includes("noopener noreferrer")).toBe(false);
     }
   });
 });

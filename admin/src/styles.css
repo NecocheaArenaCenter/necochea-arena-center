@@ -684,6 +684,13 @@ input {
   flex-wrap: wrap;
 }
 
+.user-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .password-cell {
   display: flex;
   align-items: center;
@@ -2101,6 +2108,11 @@ input {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.button--danger {
+  border-color: rgba(255, 129, 119, 0.45);
+  color: var(--red);
 }
 
 .button--danger:hover {

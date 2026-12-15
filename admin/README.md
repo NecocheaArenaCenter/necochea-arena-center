@@ -81,8 +81,9 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `POST /api/reservations/:id/approve-payment` | Aprueba el pago y pasa a `reserved` |
 | `POST /api/reservations/:id/complete` | Finaliza una reserva `reserved`/`occupied` |
 | `POST /api/reservations/:id/status` | Cambia el estado validando las transiciones permitidas y deja un `reservation_events` de auditoría |
-| `POST /api/users` | Crea un usuario real listo para login (rol `user`, sin correo) |
+| `POST /api/users` | Crea un usuario real listo para login (rol `user`, con correo) |
 | `POST /api/users/:id/reset-password` | Genera una contraseña temporal de 10 caracteres, la devuelve una sola vez y marca `must_change_password` |
+| `POST /api/users/:id/delete` | Borra definitivamente un usuario real no admin sin reservas ni sesiones de juego; 404/409 sin borrado parcial y libera nick/correo |
 
 Las respuestas de escritura de reservas devuelven la reserva con la misma forma que
 `GET /api/reservations` (incluye `players[]`, `boxes[]`, `end_date` y datos de confirmación).
@@ -305,7 +306,10 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
 - **Usuarios:** alta con una sola contraseña; lista con correo, teléfono, favoritos y contraseña enmascarada.
   El badge **Admin** queda solo en la fila del dueño. **Resetear contraseña** genera una temporal
   que se muestra una única vez (copiar + aviso) y obliga al usuario a cambiarla al ingresar. Si un POST
-  devuelve 404 porque el admin corriendo es viejo, el mensaje pide reiniciarlo.
+  devuelve 404 porque el admin corriendo es viejo, el mensaje pide reiniciarlo. **Borrar usuario**
+  (F30) pide confirmación irreversible y llama a `POST /api/users/:id/delete`: solo aplica a perfiles
+  reales no admin sin reservas como organizador/jugador ni `play_sessions`; un 409 explica el motivo
+  y no borra nada. Al completar libera el nick y el correo para un nuevo registro.
 - **PCs:** 12 boxes demo (solo lectura) con sesión actual y próximas reservas, más la tarjeta **Pilot** de DarioPC (registrado/en línea, últimos comandos y acciones) que envía comandos cuando el agente está online. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
 ## Límites

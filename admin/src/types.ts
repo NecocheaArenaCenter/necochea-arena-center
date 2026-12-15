@@ -289,6 +289,20 @@ export interface Profile {
   must_change_password: number;
 }
 
+export interface DeleteUserResult {
+  id: string;
+  username: string;
+  deleted: boolean;
+  removed: {
+    auth_sessions: number;
+    auth_accounts: number;
+    email_verification_tokens: number;
+    game_favorites: number;
+    welcome_tokens: number;
+    password_reset_tokens: number;
+  };
+}
+
 export interface WelcomePendingRow {
   profile_id: string;
   username: string;

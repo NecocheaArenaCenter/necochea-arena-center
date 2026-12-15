@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.4
+version: 1.5
 doc_language: spanish
 ---
 
@@ -83,6 +83,33 @@ separados:
 
 `GET /api/profiles` devuelve `games_played` y `favorite_games` además del `favorites: string[]`
 histórico, de modo que el detalle se arma sin llamadas adicionales por usuario.
+
+**Borrar usuario (F30).** La celda de acciones de cada fila ofrece **Borrar usuario** junto a
+**Ver detalle**, habilitado solo para perfiles reales no admin. Los perfiles admin o demo muestran
+el botón deshabilitado con una explicación en el `title`. Al hacer clic se abre un modal de
+confirmación con el nick y la advertencia `Se eliminarán la cuenta, sesiones, tokens y favoritos.
+No se puede deshacer.` (`Cancelar` / `Borrar usuario`). Al confirmar se llama a
+`POST /api/users/:id/delete`; si responde 200 se refresca la lista, se cierra el detalle si estaba
+abierto y se muestra `Usuario borrado`. Ante 404/409/error se muestra el mensaje sin refrescar la
+lista.
+
+`POST /api/users/:id/delete` sigue el patrón de las acciones administrativas (loopback, JSON) y
+corre dentro de `withWriteTransaction` (`BEGIN IMMEDIATE`) con `PRAGMA foreign_keys = ON`:
+
+- `404` si el perfil no existe.
+- `409` con mensaje en español si el perfil es `admin`, si es demo (`is_demo = 1`), si es
+  organizador de alguna reserva (`reservations.organizer_profile_id`), si figura en
+  `reservation_players.profile_id` o si tiene filas en `play_sessions.profile_id`. Todas las
+  validaciones se hacen dentro de la misma transacción antes de borrar, así que no hay borrado
+  parcial.
+- En caso contrario borra explícitamente `auth_sessions`, `auth_accounts`,
+  `email_verification_tokens`, `game_favorites`, `welcome_tokens`,
+  `password_reset_tokens` (`account_id`) y la fila de `profiles`, y responde `200` con un JSON
+  compacto (`id`, `username`, `deleted` y conteos `removed`) sin más PII. Al desaparecer el
+  perfil se liberan `lower(username)` y `email`, por lo que el mismo nick y correo pueden
+  registrarse de nuevo con el flujo existente de alta.
+- `reservation_events.actor_profile_id` y `expenses.created_by` no tienen FK: los ids históricos
+  se dejan intactos y no bloquean el borrado.
 
 ## 2. Opciones de arquitectura
 
@@ -1397,3 +1424,25 @@ queda como trabajo futuro.
   navegación nuevo.
 - **Regla operativa.** El juego primario (posición 0) es el contrato de precarga futura del servicio
   de PCs; F25 solo lo persiste y audita.
+
+
+## Anexo F30 - Borrado administrativo de usuarios
+
+**Alcance implementado en el admin local.** `POST /api/users/:id/delete` permite dar de baja
+definitivamente una cuenta real no admin sin huella de reservas ni sesiones de juego. La UI de
+Usuarios agrega el botón rojo **Borrar usuario** junto a **Ver detalle**, con modal de confirmación
+irreversible y mensaje `Usuario borrado` al completar.
+
+- **Integridad primero:** 404 si el perfil no existe; 409 si es `admin`, demo, organizador de una
+  reserva, jugador en `reservation_players` o tiene `play_sessions`. Validación y borrado ocurren
+  en la misma transacción `BEGIN IMMEDIATE` con `PRAGMA foreign_keys = ON`; un 409 o un error de
+  base hacen rollback completo sin borrado parcial.
+- **Qué borra:** `auth_sessions`, `auth_accounts`, `email_verification_tokens`,
+  `game_favorites`, `welcome_tokens`, `password_reset_tokens` y `profiles`. La respuesta 200 es
+  un JSON compacto con `id`, `username`, `deleted` y conteos por tabla, sin correo ni teléfono.
+- **Re-alta:** al liberar `profiles_username_global` (`lower(username)`) y
+  `auth_accounts.email`, el mismo nick y correo se pueden registrar otra vez.
+- **Historial sin FK:** `reservation_events.actor_profile_id` y `expenses.created_by` conservan
+  sus ids históricos tal cual estaban.
+- **Pruebas:** `tests/admin.f30.test.ts` cubre borrado completo, re-alta, 404, los cinco casos 409,
+  ausencia de borrado parcial, rollback transaccional y verificaciones estáticas de la UI.

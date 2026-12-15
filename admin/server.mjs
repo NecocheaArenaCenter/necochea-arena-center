@@ -1157,6 +1157,63 @@ function resetUserPasswordRecord(id) {
 }
 
 
+// F30 admin delete-user: hard delete only for real non-admin profiles with no
+// reservation or play-session footprint. All checks and deletes run in the same
+// BEGIN IMMEDIATE transaction so a 409 never leaves a partial delete behind.
+// reservation_events.actor_profile_id and expenses.created_by have no FK, so
+// their historical ids are intentionally left untouched.
+function deleteUserRecord(id) {
+  try {
+    return withWriteTransaction(() => {
+      const profile = one(
+        "SELECT id, username, role, is_demo FROM profiles WHERE id = ?",
+        id
+      );
+      if (!profile) fail(404, "No existe el usuario.");
+      if (profile.role === "admin") {
+        fail(409, "No se puede borrar una cuenta de administrador.");
+      }
+      if (Number(profile.is_demo) === 1) {
+        fail(409, "No se puede borrar un perfil demo.");
+      }
+      if (one("SELECT 1 AS found FROM reservations WHERE organizer_profile_id = ? LIMIT 1", id)) {
+        fail(409, "No se puede borrar el usuario porque es organizador de una reserva.");
+      }
+      if (one("SELECT 1 AS found FROM reservation_players WHERE profile_id = ? LIMIT 1", id)) {
+        fail(409, "No se puede borrar el usuario porque figura como jugador en una reserva.");
+      }
+      if (one("SELECT 1 AS found FROM play_sessions WHERE profile_id = ? LIMIT 1", id)) {
+        fail(409, "No se puede borrar el usuario porque tiene sesiones de juego registradas.");
+      }
+
+      // Explicit deletes keep the behavior independent of cascade order, while
+      // PRAGMA foreign_keys=ON still guards any unexpected reference.
+      const removed = {
+        auth_sessions: Number(run("DELETE FROM auth_sessions WHERE profile_id = ?", id).changes),
+        auth_accounts: Number(run("DELETE FROM auth_accounts WHERE profile_id = ?", id).changes),
+        email_verification_tokens: Number(
+          run("DELETE FROM email_verification_tokens WHERE profile_id = ?", id).changes
+        ),
+        game_favorites: Number(run("DELETE FROM game_favorites WHERE profile_id = ?", id).changes),
+        welcome_tokens: Number(run("DELETE FROM welcome_tokens WHERE profile_id = ?", id).changes),
+        password_reset_tokens: Number(
+          run("DELETE FROM password_reset_tokens WHERE account_id = ?", id).changes
+        ),
+      };
+      run("DELETE FROM profiles WHERE id = ?", id);
+
+      return {
+        id: profile.id,
+        username: profile.username,
+        deleted: true,
+        removed,
+      };
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -3778,6 +3835,12 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const deleteUserMatch = /^\/api\/users\/([^/]+)\/delete$/.exec(pathname);
+  if (deleteUserMatch) {
+    sendJson(response, 200, deleteUserRecord(routeId(deleteUserMatch[1])));
+    return;
+  }
+
   const resetPasswordMatch = /^\/api\/users\/([^/]+)\/reset-password$/.exec(pathname);
   if (resetPasswordMatch) {
     sendJson(response, 200, resetUserPasswordRecord(routeId(resetPasswordMatch[1])));
@@ -4294,6 +4357,7 @@ export {
   listPendingWelcomes,
   sendWelcomeRecord,
   resetUserPasswordRecord,
+  deleteUserRecord,
   validateCreateUserBody,
   validateSettingsBody,
   validateCreateBody,

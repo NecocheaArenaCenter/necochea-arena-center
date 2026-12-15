@@ -9,6 +9,7 @@ import type {
   CreateUserInput,
   AddPlayerPayload,
   CreateReservationPayload,
+  DeleteUserResult,
   Expense,
   ExpenseCategory,
   ExpenseCategoryInput,
@@ -219,6 +220,9 @@ export const deleteExpense = (id: string) =>
 
 export const createUser = (payload: CreateUserInput) =>
   post<Profile>("/api/users", payload);
+
+export const deleteUser = (id: string) =>
+  post<DeleteUserResult>(`/api/users/${encodeURIComponent(id)}/delete`, {});
 
 export const resetUserPassword = (id: string) =>
   post<ResetPasswordResult>(`/api/users/${encodeURIComponent(id)}/reset-password`, {});

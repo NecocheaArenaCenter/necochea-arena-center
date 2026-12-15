@@ -98,11 +98,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
           />
         </a>
         <nav className="main-nav" aria-label="Navegación principal">
-          <a href="#home">Home</a>
           <NavScrollSpy />
-          <a href="#reservas">Reservas</a>
-          <a href="#precios">Precios</a>
-          <a href="#contacto">Contacto</a>
         </nav>
         <AuthDialog
           key={accountView ? `${accountView}-${resetMode ? "reset" : "normal"}` : "home"}

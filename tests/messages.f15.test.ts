@@ -283,7 +283,13 @@ describe("F15 source wiring", () => {
     expect(copyButton.includes("Copiado")).toBe(true);
     const screen = readSource("admin/src/screens/Mensajes.tsx");
     expect(screen.includes("CopyButton")).toBe(true);
-    expect(screen.includes("Alias de transferencia")).toBe(true);
+    expect(screen.includes("Alias de transferencia")).toBe(false);
+
+    const content = readSource("admin/src/screens/Content.tsx");
+    expect(content.includes("Alias de transferencia")).toBe(true);
+    expect(content.includes("Sin configurar")).toBe(true);
+    expect(content.includes("transfer_alias")).toBe(true);
+    expect(content.includes("Mensaje de reserva")).toBe(false);
   });
 
   it("registers the nav item and the reservation messages modal", () => {

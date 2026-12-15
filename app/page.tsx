@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import AuthDialog from "@/app/auth-dialog";
 import BookingCalendarLoader from "@/app/booking-calendar-loader";
 import GameCatalog from "@/app/game-catalog";
+import NavScrollSpy from "@/app/nav-scrollspy";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { getCatalogData, getSiteContacts, getSiteSettings, getUserAreaData } from "@/lib/db/queries";
 import { formatSiteHours } from "@/lib/site-hours";
@@ -98,7 +99,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
         </a>
         <nav className="main-nav" aria-label="Navegación principal">
           <a href="#home">Home</a>
-          <a href="#catalogo">Juegos</a>
+          <NavScrollSpy />
           <a href="#reservas">Reservas</a>
           <a href="#precios">Precios</a>
           <a href="#contacto">Contacto</a>

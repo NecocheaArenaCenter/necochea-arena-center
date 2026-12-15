@@ -14,8 +14,6 @@ import { GameCard } from "../components/GameCard";
 import { GameFormModal } from "../components/GameFormModal";
 import { Panel } from "../components/Panel";
 import { ContactFormModal, type ContactOption } from "../components/ContactFormModal";
-import { SettingRow } from "../components/SettingRow";
-import { money } from "../format";
 import { useApi } from "../useApi";
 import type { Game, PricingTier, SiteContactRow, SiteSettings } from "../types";
 
@@ -204,6 +202,68 @@ function SettingsForm({ settings, onSaved }: { settings: SiteSettings; onSaved: 
   );
 }
 
+function TransferAliasForm({
+  settings,
+  onSaved,
+}: {
+  settings: SiteSettings;
+  onSaved: () => void;
+}) {
+  const [alias, setAlias] = useState(settings.transfer_alias);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await updateSettings({ transfer_alias: alias.trim() });
+      onSaved();
+      setSaved(true);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const empty = alias.trim().length === 0;
+
+  return (
+    <form className="form alias-form" onSubmit={save}>
+      {error ? <div className="callout callout--error">{error}</div> : null}
+      <div className="alias-form__row">
+        <label className="form-field alias-form__field">
+          <span className="form-field__label">Alias de transferencia</span>
+          <input
+            value={alias}
+            maxLength={100}
+            placeholder="Ej. necochea.arena.mp"
+            onChange={(event) => {
+              setAlias(event.target.value);
+              setSaved(false);
+            }}
+          />
+        </label>
+        <button type="submit" className="button button--primary button--sm" disabled={saving}>
+          {saving ? "Guardando..." : "Guardar alias"}
+        </button>
+        <span className="copy-toast" aria-live="polite">
+          {saved ? "Alias guardado" : ""}
+        </span>
+      </div>
+      {empty ? (
+        <p className="form-hint">
+          Sin configurar · el mensaje del organizador muestra "alias a configurar".
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 export function Content() {
   const [reloadKey, setReloadKey] = useState(0);
   const { data, loading, error } = useApi(() => fetchContent(true), [reloadKey]);
@@ -220,16 +280,6 @@ export function Content() {
   const availableOptional = OPTIONAL_CATALOG.filter(
     (option) => !contacts.some((contact) => contact.key === option.key)
   );
-  const alias = data?.site_settings.transfer_alias.trim() ?? "";
-  const aliasLabel = alias.length > 0 ? alias : "sin configurar";
-  const message =
-    "Buenos días! juan, realizaste una reserva para jugar con pedro, luis. " +
-    "Te recordamos que para confirmar la reserva tenés que abonar " +
-    money(20000) +
-    " a este alias: " +
-    aliasLabel +
-    ". Una vez confirmada la misma se cambiará el estado de las PCs en el calendario " +
-    "online. Gracias por elegirnos.";
 
   async function handleArchive(game: Game) {
     if (!window.confirm(`Archivar "${game.title}"? La fila se conserva y solo se oculta del sitio.`)) {
@@ -397,7 +447,8 @@ export function Content() {
               </div>
             </Panel>
 
-            <Panel title="Top 5 juegos favoritos" subtitle="Agregado de favoritos de perfiles">
+            <div className="stack">
+              <Panel title="Top 5 juegos favoritos" subtitle="Agregado de favoritos de perfiles">
               {data.favorites.length === 0 ? (
                 <EmptyState
                   title="Sin favoritos registrados"
@@ -416,12 +467,19 @@ export function Content() {
                   ))}
                 </ol>
               )}
-              <p className="panel__note">
-                {data.favoritesIncludeDemo
-                  ? "La base local es 100% demo: este agregado incluye perfiles demo. En producción se excluyen por defecto."
-                  : "Agregado sobre perfiles reales (los demo se excluyen)."}
-              </p>
-            </Panel>
+                <p className="panel__note">
+                  {data.favoritesIncludeDemo
+                    ? "La base local es 100% demo: este agregado incluye perfiles demo. En producción se excluyen por defecto."
+                    : "Agregado sobre perfiles reales (los demo se excluyen)."}
+                </p>
+              </Panel>
+              <Panel
+                title="Alias de transferencia"
+                subtitle="site_settings.transfer_alias · lo usa el mensaje del organizador"
+              >
+                <TransferAliasForm settings={data.site_settings} onSaved={reload} />
+              </Panel>
+            </div>
           </div>
 
           <Panel title="Tarifas por jugador" subtitle="Precio por hora en ARS · editá y destacá una">
@@ -503,38 +561,7 @@ export function Content() {
             </p>
           </Panel>
 
-          <div className="grid-2">
-            <Panel
-              title="Alias de transferencia"
-              subtitle="site_settings.transfer_alias · se edita en Mensajes"
-            >
-              <div className="settings-list">
-                <SettingRow
-                  label="Alias"
-                  value={aliasLabel}
-                  hint={alias.length === 0 ? "Configurar para habilitar transferencias" : undefined}
-                />
-              </div>
-              <p className="panel__note">
-                MercadoPago no está implementado: el pago por transferencia se coordina manualmente. El alias se configura en la pantalla Mensajes.
-              </p>
-            </Panel>
 
-            <Panel
-              title="Mensaje de reserva"
-              subtitle="Preview de la plantilla de copiar/pegar del organizador"
-            >
-              <pre className="message-preview">{message}</pre>
-              <div className="message-meta">
-                <span className="chip chip--muted">{"{organizador}"}</span>
-                <span className="chip chip--muted">{"{lista_jugadores}"}</span>
-                <span className="chip chip--muted">{"{monto}"}</span>
-                <span className={"chip " + (alias.length > 0 ? "chip--ok" : "chip--warn")}>
-                  {"{alias}"} = {aliasLabel}
-                </span>
-              </div>
-            </Panel>
-          </div>
         </Fragment>
       ) : null}
 

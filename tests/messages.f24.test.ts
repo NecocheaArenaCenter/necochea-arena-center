@@ -298,6 +298,10 @@ describe("F24 source wiring", () => {
     expect(modal.includes("Copiar todos")).toBe(true);
     expect(modal.includes("Marcar todos como enviados")).toBe(true);
     expect(modal.includes("window.open")).toBe(true);
+    expect(modal.includes("web.whatsapp.com")).toBe(true);
+
+    const recovery = readSource("admin/src/components/RecoveryLinkModal.tsx");
+    expect(recovery.includes("web.whatsapp.com")).toBe(true);
 
     const users = readSource("admin/src/screens/Users.tsx");
     expect(users.includes("RecoveryLinkModal")).toBe(true);

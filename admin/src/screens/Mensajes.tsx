@@ -2,16 +2,14 @@ import { Fragment, useState } from "react";
 import {
   ApiError,
   fetchMessageTemplates,
-  fetchSettings,
   resetMessageTemplate,
   updateMessageTemplate,
-  updateSettings,
 } from "../api";
 import { CopyButton } from "../components/CopyButton";
 import { FetchState } from "../components/FetchState";
 import { Panel } from "../components/Panel";
 import { useApi } from "../useApi";
-import type { MessageTemplate, SiteSettings } from "../types";
+import type { MessageTemplate } from "../types";
 
 const CATEGORY_LABELS: Record<string, string> = {
   cuenta: "Cuenta",
@@ -210,69 +208,10 @@ function TemplateCard({
   );
 }
 
-function AliasForm({ settings, onSaved }: { settings: SiteSettings; onSaved: () => void }) {
-  const [alias, setAlias] = useState(settings.transfer_alias);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      await updateSettings({ transfer_alias: alias.trim() });
-      onSaved();
-      setSaved(true);
-    } catch (caught) {
-      setError(describeError(caught));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const empty = alias.trim().length === 0;
-  return (
-    <Fragment>
-      <form className="form" onSubmit={save}>
-        {error ? <div className="callout callout--error">{error}</div> : null}
-        <label className="form-field">
-          <span className="form-field__label">Alias de transferencia</span>
-          <input
-            value={alias}
-            maxLength={100}
-            placeholder="Ej. necochea.arena.mp"
-            onChange={(event) => {
-              setAlias(event.target.value);
-              setSaved(false);
-            }}
-          />
-        </label>
-        <div className="copy-row">
-          <button type="submit" className="button button--primary" disabled={saving}>
-            {saving ? "Guardando..." : "Guardar alias"}
-          </button>
-          <span className="copy-toast" aria-live="polite">
-            {saved ? "Alias guardado" : ""}
-          </span>
-        </div>
-      </form>
-      {empty ? (
-        <div className="callout callout--warn">
-          Sin alias configurado, el mensaje del organizador muestra "alias a configurar".
-        </div>
-      ) : null}
-    </Fragment>
-  );
-}
-
 export function Mensajes() {
   const [reloadKey, setReloadKey] = useState(0);
   const templatesState = useApi(fetchMessageTemplates, [reloadKey]);
-  const settingsState = useApi(fetchSettings, [reloadKey]);
   const templates = templatesState.data ?? [];
-  const settings = settingsState.data;
 
   function reload() {
     setReloadKey((value) => value + 1);
@@ -289,20 +228,6 @@ export function Mensajes() {
   return (
     <Fragment>
       <FetchState loading={templatesState.loading} error={templatesState.error} />
-      {settingsState.error ? (
-        <div className="callout callout--error">
-          No se pudieron leer los ajustes: {settingsState.error}
-        </div>
-      ) : null}
-
-      {settings ? (
-        <Panel
-          title="Alias de transferencia"
-          subtitle="site_settings.transfer_alias · lo usa el mensaje del organizador"
-        >
-          <AliasForm settings={settings} onSaved={reload} />
-        </Panel>
-      ) : null}
 
       {categories.map((category) => (
         <Panel

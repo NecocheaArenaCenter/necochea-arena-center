@@ -16,7 +16,10 @@ function describeError(error: unknown): string {
 
 function whatsappUrl(result: WelcomeSendResult): string {
   return (
-    "https://wa.me/" + result.whatsapp_digits + "?text=" + encodeURIComponent(result.message)
+    "https://web.whatsapp.com/send?phone=" +
+    result.whatsapp_digits +
+    "&text=" +
+    encodeURIComponent(result.message)
   );
 }
 
@@ -121,7 +124,7 @@ export function WelcomePendingModal({
                               target="_blank"
                               rel="noopener noreferrer"
                             >
-                              Abrir WhatsApp
+                              Abrir WhatsApp Web
                             </a>
                             <CopyButton text={result.message} />
                             <button

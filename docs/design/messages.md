@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Catálogo editable de mensajes WhatsApp (F15/F24), algoritmo de mensajes por reserva y teléfonos (F22).
 tags: [messages, catalog, reservations, admin, f15, f22, f24, whatsapp]
-version: 2.0
+version: 2.1
 doc_language: spanish
 ---
 
@@ -22,9 +22,11 @@ y la generación de mensajes por reserva que consume el panel de administración
   correo para operar una cuenta: la activación es el enlace de bienvenida enviado por WhatsApp.
 - `validacion` queda **retirada** (`is_active = 0`) y su intención se fusionó en `bienvenida`.
   La fila histórica no se borra.
-- El **alias de transferencia** (`site_settings.transfer_alias`) sigue editable desde **Mensajes**.
-  Si está vacío, el mensaje del organizador renderiza `alias a configurar`.
-- El envío de una reserva es asistido: el admin abre `wa.me`/WhatsApp Web o copia el texto. No se
+- El **alias de transferencia** (`site_settings.transfer_alias`) se edita desde **Contenido web**
+  (bloque compacto debajo de "Top 5 juegos favoritos"). Si está vacío, el mensaje del organizador
+  renderiza `alias a configurar`. La pantalla **Mensajes** es solo catálogo de plantillas.
+- El envío de mensajes es asistido: el admin abre **WhatsApp Web**
+  (`https://web.whatsapp.com/send?phone=<normalizado>&text=<codificado>`) o copia el texto. No se
   usa la API de WhatsApp.
 
 ## Tabla `message_templates`
@@ -192,16 +194,24 @@ Las cuentas creadas por el admin nacen activas.
 
 - **Mensajes**: catálogo agrupado por categoría. Cada tarjeta muestra el cuerpo, los placeholders
   usados, los permitidos (los obligatorios con `*`) y botones **Editar**, **Restaurar por defecto**
-  y **Copiar**. Incluye el campo editable del alias.
+  y **Copiar**. El alias de transferencia ya no se edita acá.
+- **Contenido web**: bloque compacto **Alias de transferencia** (input + **Guardar alias** vía
+  `POST /api/settings`, estado vacío "Sin configurar") directamente debajo del panel **Top 5 juegos
+  favoritos**. No incluye un preview del mensaje de reserva: las plantillas viven en **Mensajes**.
 - **Usuarios → Enviar recuperación**: genera el enlace de recuperación y muestra el mensaje
-  `olvido` con **Abrir WhatsApp** y **Copiar**.
+  `olvido` con **Abrir WhatsApp Web** (`web.whatsapp.com/send?phone=...&text=...`) y **Copiar**.
+- **Dashboard → Bienvenidas pendientes**: genera el enlace de bienvenida y abre **WhatsApp Web**
+  con el mensaje listo; mantiene **Copiar** y **Reenviar**.
 - **Reservas → lista → Mensajes**: modal con los mensajes de la reserva. Cada mensaje tiene
-  **Abrir WhatsApp** (`wa.me`), **WhatsApp Web**, **Copiar** y el toggle **Enviado ✓**.
-  - **Enviar todos**: cola secuencial que abre cada `wa.me` con una pausa corta y va marcando los
-    que se abrieron. Si el navegador bloquea pestañas, aparece el aviso y quedan disponibles
-    **Copiar todos** y **Marcar todos como enviados**.
+  **Abrir WhatsApp Web** (`web.whatsapp.com/send?phone=...&text=...`), **Copiar** y el toggle
+  **Enviado ✓**.
+  - **Enviar todos**: cola secuencial que abre cada enlace de WhatsApp Web con una pausa corta y va
+    marcando los que se abrieron. Si el navegador bloquea pestañas, aparece el aviso y quedan
+    disponibles **Copiar todos** y **Marcar todos como enviados**.
   - El contador `X/Y enviados` y el toggle son de sesión: no se persisten. Los invitados sin cuenta
     se listan como incluidos en el texto, sin mensaje propio.
+- Los botones de WhatsApp de estas pantallas asumen que el PC del admin tiene la sesión de
+  WhatsApp Web iniciada con el número remitente; no hay API de WhatsApp ni ajuste de número.
 
 ## Pruebas
 

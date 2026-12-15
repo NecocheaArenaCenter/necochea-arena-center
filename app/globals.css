@@ -124,6 +124,10 @@ a {
   color: var(--accent);
 }
 
+.main-nav a.is-active {
+  color: var(--accent);
+}
+
 .header-cta {
   display: inline-flex;
   align-items: center;

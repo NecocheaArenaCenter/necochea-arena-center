@@ -70,8 +70,11 @@ describe("F20 account panel over the home", () => {
 describe("F20 Juegos anchors the platform catalog", () => {
   it("points the header Juegos link at #catalogo", () => {
     const page = readSource("app/page.tsx");
-    expect(page.includes('<a href="#catalogo">Juegos</a>')).toBe(true);
-    expect(page.includes('<a href="#juegos">Juegos</a>')).toBe(false);
+    expect(page.includes("<NavScrollSpy />")).toBe(true);
+    const nav = readSource("app/nav-scrollspy.tsx");
+    expect(nav.includes('href="#catalogo"')).toBe(true);
+    expect(nav.includes("Juegos")).toBe(true);
+    expect(nav.includes('href="#juegos"')).toBe(false);
   });
 
   it("puts the anchor on the platform grid below the favorites rail", () => {

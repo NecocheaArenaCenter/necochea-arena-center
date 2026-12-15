@@ -13,7 +13,7 @@ function describeError(error: unknown): string {
 /**
  * Admin-assisted password recovery (F24). The one-time /recuperar token and the
  * olvido template are rendered together so the operator can copy or open the
- * message in wa.me. No email provider is involved.
+ * message in WhatsApp Web. No email provider is involved.
  */
 export function RecoveryLinkModal({
   profile,
@@ -40,7 +40,10 @@ export function RecoveryLinkModal({
 
   const whatsappHref =
     result && result.whatsapp_digits
-      ? "https://wa.me/" + result.whatsapp_digits + "?text=" + encodeURIComponent(result.message)
+      ? "https://web.whatsapp.com/send?phone=" +
+        result.whatsapp_digits +
+        "&text=" +
+        encodeURIComponent(result.message)
       : null;
 
   return (
@@ -90,7 +93,7 @@ export function RecoveryLinkModal({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Abrir WhatsApp
+                Abrir WhatsApp Web
               </a>
             ) : (
               <span className="form-hint">Sin teléfono válido para WhatsApp.</span>
@@ -101,7 +104,7 @@ export function RecoveryLinkModal({
       ) : (
         <p className="panel__note">
           Se genera un token de recuperación nuevo e invalida cualquier enlace anterior sin usar.
-          Después podés copiar el mensaje o abrir WhatsApp con el teléfono del usuario.
+          Después podés copiar el mensaje o abrir WhatsApp Web con el teléfono del usuario.
         </p>
       )}
     </Modal>

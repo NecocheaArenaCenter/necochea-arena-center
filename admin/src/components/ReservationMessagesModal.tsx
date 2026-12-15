@@ -17,7 +17,7 @@ function messageKey(message: ReservationMessage): string {
 /**
  * Fail closed: the server already sends a validated 13-digit AR mobile or null.
  * Only accept 11-15 digits after stripping so a raw phone can never produce a
- * bogus wa.me / WhatsApp Web link.
+ * bogus WhatsApp Web link.
  */
 function normalizePhone(phone: string | null): string | null {
   if (!phone) return null;
@@ -28,7 +28,7 @@ function normalizePhone(phone: string | null): string | null {
 function whatsappUrl(message: ReservationMessage): string | null {
   const phone = normalizePhone(message.recipient_phone);
   if (!phone) return null;
-  return "https://wa.me/" + phone + "?text=" + encodeURIComponent(message.body);
+  return "https://web.whatsapp.com/send?phone=" + phone + "&text=" + encodeURIComponent(message.body);
 }
 
 function recipientLabel(message: ReservationMessage): string {
@@ -76,19 +76,11 @@ function MessageCard({
           <>
             <a
               className="button button--sm button--primary"
-              href={"https://wa.me/" + phone + "?text=" + encodedBody}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Abrir WhatsApp
-            </a>
-            <a
-              className="button button--sm"
               href={"https://web.whatsapp.com/send?phone=" + phone + "&text=" + encodedBody}
               target="_blank"
               rel="noopener noreferrer"
             >
-              WhatsApp Web
+              Abrir WhatsApp Web
             </a>
           </>
         ) : (
@@ -163,7 +155,7 @@ export function ReservationMessagesModal({
   }
 
   /**
-   * Best-effort sequential queue: opens each wa.me link in a new tab with a
+   * Best-effort sequential queue: opens each WhatsApp Web link in a new tab with a
    * short gap. Browsers usually allow only the first tab opened from the click
    * gesture, so the UI records whichever tabs actually opened and offers the
    * copy / mark-all fallback when popups are blocked. There is no WhatsApp API.

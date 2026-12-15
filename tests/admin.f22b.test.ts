@@ -236,7 +236,7 @@ describe("F22B source wiring", () => {
     expect(dashboard.includes("WelcomePendingModal")).toBe(true);
 
     const modal = readSource("admin/src/components/WelcomePendingModal.tsx");
-    expect(modal.includes("wa.me")).toBe(true);
+    expect(modal.includes("web.whatsapp.com")).toBe(true);
     expect(modal.includes("Enviar bienvenida")).toBe(true);
 
     const createUser = readSource("admin/src/components/CreateUserModal.tsx");

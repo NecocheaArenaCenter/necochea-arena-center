@@ -66,7 +66,7 @@ Desde F22B el alta real también guarda el teléfono como `+549<área><número>`
 piden por separado, sin el 15) y deja la cuenta con `profiles.phone_verified_at` en NULL, es decir
 pendiente. La activación normal es asistida: se emite un token de bienvenida de un solo uso
 (guardado solo como SHA-256, TTL de siete días en `welcome_tokens`) y un administrador abre
-`wa.me` con el teléfono del jugador y le envía el enlace `/auth/callback?token=...` junto con el
+WhatsApp Web (`web.whatsapp.com/send`) con el teléfono del jugador y le envía el enlace `/auth/callback?token=...` junto con el
 mensaje `bienvenida` del catálogo. Al abrir el enlace se marcan `phone_verified_at` y
 `email_verified_at`, se crea la sesión y el usuario entra al sitio. El token usado no se puede
 reutilizar y el vencido se elimina. El enlace de correo anterior queda solo como respaldo
@@ -122,7 +122,7 @@ afuera vuelve a `/`.
 ## Known gaps & accepted debt
 
 - El diálogo de cuentas es WhatsApp: no hay proveedor de correo ni se asume uno. La bienvenida y la
-  recuperación se envían desde el admin (wa.me o Copiar). El formulario `/recuperar` crea el token y
+  recuperación se envían desde el admin (WhatsApp Web o Copiar). El formulario `/recuperar` crea el token y
   en desarrollo muestra el enlace local para pruebas. El alta pública queda pendiente de activación
   hasta que el admin envía el enlace de bienvenida.
 - El enlace de bienvenida necesita `NEXT_PUBLIC_SITE_URL` apuntando al dominio real: con el valor por

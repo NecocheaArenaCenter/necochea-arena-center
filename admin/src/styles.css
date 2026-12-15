@@ -3363,3 +3363,19 @@ button.occ:focus-visible {
   gap: 12px;
   font-size: 12.5px;
 }
+
+.alias-form {
+  gap: 10px;
+}
+
+.alias-form__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.alias-form__field {
+  flex: 1 1 200px;
+  min-width: 0;
+}

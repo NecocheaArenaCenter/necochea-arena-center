@@ -30,7 +30,7 @@ const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },
-  messages: { title: "Mensajes", subtitle: "Catálogo de plantillas y alias de transferencia" },
+  messages: { title: "Mensajes", subtitle: "Catálogo de plantillas de WhatsApp" },
   closures: { title: "Cierres", subtitle: "Cierre diario y mensual · ingresos, gastos y neto" },
 };
 

@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.2
+version: 1.3
 ---
 
 # Public Site — Slice Generalities
@@ -11,25 +11,31 @@ version: 1.2
 ## What this slice is
 
 La experiencia pública de Necochea Arena Center: una landing de desplazamiento vertical que
-presenta el club, muestra juegos y plataformas, comunica precios y facilita el contacto.
+presenta el club, muestra juegos y plataformas, comunica precios, facilita el contacto y permite
+reservar turnos reales con cuenta verificada y pago por transferencia.
 
 ## Boundaries
 
 **Incluye:** estructura de Home, navegación fija, catálogo visual, calendario interactivo con
-disponibilidad simulada, precios, mapa, responsive y el acceso al diálogo de autenticación.
+disponibilidad real, formulario público de reservas por transferencia, panel de éxito con alias e
+instrucciones, precios, mapa, responsive y el acceso al diálogo de autenticación.
 
-**No incluye:** persistencia de reservas, disponibilidad transaccional, gestión real de PCs,
-administración ni procesamiento de pagos. La ventana de autenticación pertenece visualmente al
-sitio, pero su lógica vive en el slice de cuentas.
+**No incluye:** la lógica transaccional de reservas (vive en `lib/reservations/`), la gestión
+administrativa ni el procesamiento automático de pagos. La ventana de autenticación pertenece
+visualmente al sitio, pero su lógica vive en el slice de cuentas.
 
 ## Entry points
 
 - `app/page.tsx` — composición del Home y consumo de plataformas, juegos y tarifas leídos de la
   base de datos.
 - `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
-- `app/booking-calendar.tsx` — calendario mensual/diario, estados de muestra y formulario de
-  reserva de prueba.
+- `app/booking-calendar.tsx` — calendario mensual/diario con disponibilidad real y formulario
+  público de reserva (login requerido, vista previa de PCs, selector de juegos primario primero).
 - `app/booking-calendar-loader.tsx` — carga en servidor del rol y filtrado de datos pasados.
+- `app/reservations/actions.ts` — Server Action `createPublicReservationAction`: sesión, validación,
+  resolución de invitados, `createReservation`, mapeo de errores y revalidación.
+- `app/reservation-success-panel.tsx` — panel real de reserva pendiente con alias, total e
+  instrucciones de transferencia y comprobante por WhatsApp.
 - `app/globals.css` — estilos globales y breakpoints adaptables.
 - `app/auth-dialog.tsx` — diálogo de login y registro mostrado desde la navegación.
 - `public/images/home-nac.png` y `public/images/logo-nac.png` — arte del Home y logo de cabecera.
@@ -42,8 +48,13 @@ SQLite/libSQL mediante `lib/db/queries.ts`; `lib/mock-db/seed.ts` solo aporta da
 la carga inicial. El carrusel muestra los cinco juegos con más favoritos y un usuario autenticado
 puede alternarlos con persistencia; los cambios se comparten con las tarjetas por plataforma. El
 calendario del cliente muestra un mes a la
-vez; al seleccionar un día, renderiza los turnos desde la hora de apertura hasta el cierre y asigna
-un box por jugador al crear una reserva de prueba. El servidor comprueba el rol antes de enviar
+vez; al seleccionar un día, renderiza los turnos desde la hora de apertura hasta el cierre y muestra
+la disponibilidad persistida. Al enviar el formulario, un usuario con sesión verificada crea una
+reserva real por transferencia: el organizador es el perfil de la sesión, los invitados se resuelven
+en el servidor a perfiles reales (`is_demo = 0`) y las PCs definitivas las asigna el servicio. La
+reserva nace `pending_payment` y bloquea sus franjas; el panel de éxito muestra estado, fecha y
+hora, PCs, jugadores, juegos ordenados, total, alias e instrucciones para transferir y enviar el
+comprobante por WhatsApp. El servidor comprueba el rol antes de enviar
 datos históricos: visitantes y usuarios ven hoy y fechas futuras; admins pueden consultar fechas
 anteriores. El tooltip de cada PC reservada identifica al jugador asignado a ese box. Los enlaces de navegación desplazan a secciones de la misma página; «Juegos» apunta a `#catalogo`, el catálogo por plataforma, que queda debajo de los favoritos y compensa la cabecera fija con `scroll-margin-top`. El catálogo permite filtrar juegos por
 plataforma; las cartas muestran solo la imagen y al seleccionarla se abre una ficha modal integrada
@@ -67,16 +78,29 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
   en `public/images/games/`.
 - Usar `object-fit: cover` para llenar las cartas y conservar un encuadre centrado.
 - Los importes se formatean al renderizar; los datos fuente mantienen enteros en ARS.
-- Al reservar para un equipo, el primer box es el seleccionado; los restantes se asignan entre los
-  libres del mismo lado para todas las horas pedidas.
-- Las reservas enviadas desde el formulario público son borradores de prueba en memoria y no se
-  guardan. El backend transaccional F1 ya existe (`lib/reservations/`, con claim atómico de
-  `reservation_slots`) y lo usa el panel local; el formulario público simplemente no está conectado
-  a él.
-- El selector de juegos del formulario público es solo de estado: un desplegable primario
-  «¿A qué van a jugar?», otro opcional para sumar juegos y chips removibles. El primero es el
-  primario, quitarlo promueve al siguiente y el mensaje de demo lista los juegos en ese orden. No se
-  persiste ni se llama al servicio real.
+- La vista previa del calendario sugiere el box elegido y los libres del mismo lado; la
+  asignación definitiva la hace el servidor con `allocateBoxes` y devuelve un aviso cuando las
+  PCs no son contiguas.
+- El formulario público llama al Server Action `createPublicReservationAction`
+  (`app/reservations/actions.ts`). Exige sesión verificada (`getCurrentProfile()`): el
+  organizador es el perfil de la sesión y un envío anónimo devuelve error `unauthenticated`
+  sin crear filas. La UI muestra un aviso con enlace a `/login` (y `/registro`).
+- No se aceptan invitados sin cuenta: el servidor resuelve los nicks a perfiles reales
+  (`is_demo = 0`), deduplicados y distintos del organizador; los desconocidos, demo o repetidos
+  se rechazan con un error de validación 422. `getCalendarData` filtra `inviteOptions` a perfiles
+  reales. Los invitados de nombre+teléfono siguen siendo exclusivos del admin.
+- Solo se ofrece transferencia (`paymentMethod: 'transfer'`, `source: 'online'`,
+  `visibility: 'public'`); no hay selector de MercadoPago en el formulario público. Si
+  `site_settings.transfer_alias` está vacío el servicio lanza `PaymentMethodUnavailableError` y
+  el action responde 422 sin crear filas.
+- La reserva creada nace `pending_payment`, bloquea sus franjas sin TTL y se confirma desde el
+  admin al aprobar el pago; el panel de éxito muestra estado Pendiente de pago, fecha y hora,
+  PCs devueltas, jugadores, juegos ordenados (primero el primario), total, alias e instrucciones
+  para transferir y enviar el comprobante por WhatsApp, sin API de WhatsApp. El action revalida
+  `/` y el cliente refresca el router para actualizar disponibilidad y `?cuenta=reservas`.
+- El selector de juegos del formulario público envía los IDs ordenados con el primario primero;
+  la selección persiste en `reservation_games` y se muestra en el panel de éxito. El desplegable
+  primario, el opcional y los chips removibles mantienen la misma interacción.
 - Las tarjetas de precio enlazan a la sección de reservas con el query `team`; el tamaño de equipo
   inicial debe permanecer entre 1 y 6 jugadores.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.
@@ -90,10 +114,12 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
 
 ## Known gaps & accepted debt
 
-- Las reservas creadas desde el formulario público no se guardan ni disparan notificaciones.
-- El autocompletado de invitados ya consulta perfiles registrados reales: `getCalendarData`
-  (`lib/db/queries.ts`) lista `profiles` y la UI marca con `demo` los perfiles de demostración. El
-  formulario público sigue sin persistir la reserva.
+- Las reservas públicas por transferencia quedan `pending_payment` sin TTL hasta que el admin
+  confirme el pago o cancele; la cancelación por el usuario está fuera de alcance. El comprobante
+  se envía manualmente por WhatsApp y no hay notificaciones automáticas.
+- `getCalendarData` filtra los perfiles demo (`is_demo = 1`) del autocompletado de invitados y el
+  Server Action los rechaza si se intentan invitar; los datos demo del seed siguen separados de
+  las cuentas reales.
 - Los juegos, plataformas y precios viven en la base (`games`, `platforms`, `pricing_tiers`) y se
   editan desde el panel local en la pantalla Juegos; el seed solo carga los datos iniciales.
 - Dirección, horario, WhatsApp y redes se renderizan desde `site_contacts` y `site_settings`, y se

@@ -183,8 +183,8 @@ export default function AccountReservations({
       {reservations.length === 0 ? (
         <div className="reservations-empty">
           <p>
-            Todavía no tenés reservas registradas. Por ahora el formulario de reservas es una
-            demostración y el administrador es quien crea las reservas reales.
+            Todavía no tenés reservas registradas. Elegí día, horario y PCs en el calendario
+            para reservar tu próximo turno.
           </p>
           {newReservationAction}
         </div>

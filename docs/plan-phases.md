@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-07
+last_updated: 2026-12-15
 status: active
 description: Plan por fases para persistir reservas, separar el programa de administración y montar la caché LAN de juegos.
 tags: [plan, reservas, admin, cache, fases]
-version: 1.4
+version: 1.5
 ---
 
 # Plan por fases — Reservas, administración y caché de juegos
@@ -94,6 +94,23 @@ de juegos vive fuera de la base web.
   [design/database-schema.md](design/database-schema.md). Las referencias `0003`–`0011` que aparecen
   más abajo en las fases F1–F5 son del plan original y varias fueron consumidas por F5–F22; hay que
   renumerar los ítems pendientes antes de implementarlos.
+
+
+## Cambios v1.5 (2026-12-15)
+
+- **F32 - Reservas públicas reales (rama `f32-public-reservations`):** `app/booking-calendar.tsx`
+  deja de usar `draftReservations` y `demo-reservation-*`; el formulario llama al Server Action
+  `createPublicReservationAction` (`app/reservations/actions.ts`). Exige sesión verificada
+  (organizador = perfil de sesión), resuelve invitados a perfiles reales (`is_demo = 0`) y rechaza
+  desconocidos/demo/repetidos; no hay invitados públicos sin cuenta. Solo transferencia
+  (`paymentMethod: 'transfer'`, `source: 'online'`, `visibility: 'public'`), sin selector de
+  MercadoPago; si `site_settings.transfer_alias` está vacío responde 422
+  (`PaymentMethodUnavailableError`) sin crear filas. Éxito: panel real con estado Pendiente de pago,
+  fecha/hora, PCs, jugadores, juegos ordenados, total, alias e instrucciones de comprobante por
+  WhatsApp y enlace a `/?cuenta=reservas`. La reserva queda `pending_payment` sin TTL hasta que el
+  admin apruebe el pago (`POST /api/reservations/:id/approve-payment`); cancelación por usuario fuera
+  de alcance. `getCalendarData` filtra `inviteOptions` a perfiles reales. Tests en
+  `tests/reservations.f32.test.ts`; sin cambios de esquema, admin ni Cloudflare/HSTS.
 
 ## Resumen de fases
 
@@ -409,8 +426,8 @@ ampliar el CHECK de `payment_method`.
 | 2 | Monto | Tier por hora × duración; $20.000 = 5p × 1h. |
 | 3 | Mensajes | Solo copiar/pegar con plantillas; F22 agrega apertura manual de `wa.me`, sin API de WhatsApp. |
 | 4 | Holds | Transferencia **sin TTL** hasta confirmación/cancelación del admin; MP con TTL app-side de 30 min. |
-| 5 | Invitados | Usuarios NAC registrados (`is_demo=0`); desde 0004 un invitado puede integrar la reserva por nombre+teléfono, sin mensaje propio (v1.4). |
-| 6 | Alias | `site_settings.transfer_alias`; vacío = solo MercadoPago. |
+| 5 | Invitados | Usuarios NAC registrados (`is_demo=0`) en reservas públicas, sin invitados públicos sin cuenta; el admin puede sumar invitado por nombre+teléfono desde 0004, sin mensaje propio (v1.4). |
+| 6 | Alias | `site_settings.transfer_alias`; vacío = se bloquea la creación pública por transferencia con 422 (F32; el sitio público es solo transferencia). |
 
 ## Decisiones abiertas (v1.2)
 

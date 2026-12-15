@@ -276,21 +276,25 @@ export async function getCalendarData(
     referencedProfileIds.add(stringValue(row.profile_id, "profile_id"));
   }
 
-  // Logged-in viewers may search the full directory (real + demo) for teammates.
-  // Anonymous visitors get no invite directory (C2); their playerOptions are
-  // limited to usernames already referenced by visible reservations.
+  // Logged-in viewers can search the public calendar directory for tooltips, but
+  // the teammate autocomplete only offers real accounts (is_demo = 0) because
+  // public reservations resolve invitees to registered profiles. Anonymous
+  // visitors get no invite directory (C2); their playerOptions are limited to
+  // usernames already referenced by visible reservations.
   const playerOptions = viewer
     ? allProfiles.map((profile) => ({ id: profile.id, username: profile.username }))
     : allProfiles
         .filter((profile) => referencedProfileIds.has(profile.id))
         .map((profile) => ({ id: profile.id, username: profile.username }));
   const inviteOptions = viewer
-    ? allProfiles.map((profile) => ({
-        id: profile.id,
-        username: profile.username,
-        fullName: profile.fullName,
-        isDemo: profile.isDemo,
-      }))
+    ? allProfiles
+        .filter((profile) => !profile.isDemo)
+        .map((profile) => ({
+          id: profile.id,
+          username: profile.username,
+          fullName: profile.fullName,
+          isDemo: profile.isDemo,
+        }))
     : [];
 
   const settings = settingsResult.rows[0];

@@ -1,12 +1,29 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-15
 status: active
 description: Diseño del backend de reservas: escritura, disponibilidad transaccional, estados, API, pagos, cierre diario y caché LAN.
 tags: [design, reservas, backend, api, pagos, cierre-diario]
-version: 1.4
+version: 1.5
 ---
 
 # Backend de reservas — Diseño
+
+## Cambios v1.5 (F32)
+
+- Formulario público real: exige sesión verificada, organizador = perfil de sesión e invitados
+  resueltos en el servidor a perfiles reales (`is_demo = 0`); no se aceptan invitados públicos sin
+  cuenta.
+- Solo transferencia (`paymentMethod: 'transfer'`, `source: 'online'`, `visibility: 'public'`);
+  sin selector de MercadoPago. Con `site_settings.transfer_alias` vacío, el action responde 422
+  (`PaymentMethodUnavailableError`) y no crea filas.
+- Server Action `createPublicReservationAction` (`app/reservations/actions.ts`) con validación,
+  mapeo de errores (401/409/422/500) y revalidación de `/`; reemplaza `draftReservations` y
+  `demo-reservation-*`.
+- Panel de éxito real (`app/reservation-success-panel.tsx`) con estado Pendiente de pago, fecha,
+  PCs devueltas, jugadores, juegos ordenados, total, alias e instrucciones de transferencia y
+  comprobante por WhatsApp; enlace a `/?cuenta=reservas`.
+- La reserva pública queda `pending_payment` sin TTL hasta que el admin apruebe el pago; la
+  cancelación por el usuario queda fuera de alcance.
 
 ## Cambios v1.2
 
@@ -19,7 +36,7 @@ version: 1.4
 - Asimetría de holds: transferencia queda `pending_payment` **sin TTL** y bloquea hasta confirmación
   o cancelación del admin; MercadoPago libera por webhook o TTL app-side de 30 min.
 - Confirmación manual de transferencia por admin y alias en `site_settings.transfer_alias`; si está
-  vacío, la transferencia no se ofrece.
+  vacío, la transferencia no se ofrece y el formulario público bloquea la creación con 422.
 - Verificación de transferencia **best-effort**: cualquier fuente alcanza (captura por WhatsApp, chequeo manual de movimientos de MP, aviso de ingreso futuro o confirmación en persona); `proof_reference` es opcional y la UX de confirmación/detección automática queda a cargo del admin (diferida).
 - `payment_method` pasa a `mercadopago | transfer | cash`; requiere **rebuild** de `reservations`.
 - Hechos de MercadoPago corregidos: manifiesto de firma y `date_of_expiration` solo offline; lo no
@@ -213,24 +230,35 @@ El adaptador de admin/API reutiliza el mismo servicio con variantes explícitas:
    y marcar el caso para devolución/manual; **nunca** resucitar la reserva.
 6. Si el pago se rechaza o expira, registrar el evento y cancelar condicionalmente liberando franjas.
 
-### Qué reemplaza a `draftReservations`
+### Estado F32: formulario público real
 
-Hoy `app/booking-calendar.tsx` mantiene `draftReservations`, inventa
-`demo-reservation-${Date.now()}` y lo agrega solo al estado local. Ese camino se elimina:
+F32 eliminó `draftReservations` y `demo-reservation-${Date.now()}` de `app/booking-calendar.tsx`.
+El formulario público ahora:
 
-- Se borra `draftReservations` y el `useMemo` que mezcla `reservations` con borradores.
-- El formulario elige método y llama al Server Action; `useTransition` deshabilita el botón.
-- **MercadoPago:** la acción devuelve `init_point` y el navegador redirige a Checkout Pro. Al volver
-  por `back_urls`, `router.refresh()` recarga la disponibilidad; el webhook reconcilia el estado.
-- **Transferencia:** la acción devuelve la reserva y los mensajes renderizados; la UI muestra alias,
-  monto y botones de copia en un panel “pendiente de confirmación”. La PC queda bloqueada.
-- El mensaje de éxito deja de decir “no se guardará”; muestra total, método y estado.
-- La asignación `allocation` del cliente queda solo como **vista previa**; la definitiva la devuelve
-  el servidor.
-- El sitio público **no** muestra reservas `visibility='internal'` ni las que cruzan medianoche.
+- Exige sesión verificada (`getCurrentProfile()`); un envío anónimo devuelve `unauthenticated` y
+  no crea filas. La UI muestra un aviso con enlace a `/login` (y `/registro`).
+- Llama al Server Action `createPublicReservationAction` (`app/reservations/actions.ts`), que
+  valida fecha, hora, duración, tamaño de equipo, nicks invitados, `preferredBoxId` y `gameIds`
+  ordenados; resuelve invitados a perfiles reales (`is_demo = 0`), sin repetidos ni organizador;
+  y delega en `createReservation` con `paymentMethod: 'transfer'`, `source: 'online'`,
+  `visibility: 'public'`.
+- Solo ofrece transferencia (sin selector de MercadoPago). Si `site_settings.transfer_alias` está
+  vacío, `createReservation` lanza `PaymentMethodUnavailableError` y el action responde 422 con
+  mensaje claro; nunca crea filas con un alias placeholder.
+- Mapea errores sin lanzar al cliente: `unauthenticated` (401), `PaymentMethodUnavailableError` y
+  `ValidationError` (422), `SlotConflictError`/`InsufficientBoxesError`/
+  `MaintenanceConflictError` (409 con mensaje amigable) y desconocidos (500).
+- Devuelve la reserva compacta (id, fecha, hora, duración, estado, total, `boxIds`, juegos
+  ordenados, alias, jugadores y `warning` de PCs no contiguas), revalida `/` y el cliente refresca
+  el router. En éxito muestra `app/reservation-success-panel.tsx` con estado Pendiente de pago,
+  alias, total e instrucciones para transferir y enviar el comprobante por WhatsApp (sin API),
+  más enlace a `/?cuenta=reservas`.
+- La reserva queda `pending_payment` sin TTL, bloquea PCs y se confirma con
+  `POST /api/reservations/:id/approve-payment` del admin; la cancelación por el usuario queda
+  fuera de alcance. El calendario y `?cuenta=reservas` la muestran como pendiente.
 
-`app/booking-calendar-loader.tsx` deja de pasar `reservations` y pasa `availability` (y, si hay
-sesión, las reservas propias). `getCalendarData` se recorta según §4.
+La rama MercadoPago del adaptador público y el recorte de `getCalendarData` a `availability`
+siguen como trabajo futuro; F32 mantiene la transferencia como único método público.
 
 ## 2. Validación de disponibilidad y anti-doble-reserva
 
@@ -677,9 +705,9 @@ Reglas de placeholders:
 
 ### Alias configurable
 
-`site_settings.transfer_alias TEXT NOT NULL DEFAULT ''`. Si está vacío, la opción transferencia se
-oculta/deshabilita y solo se ofrece MercadoPago. Configurarlo es requisito para habilitar transferencia
-(decisión o).
+`site_settings.transfer_alias TEXT NOT NULL DEFAULT ''`. Si está vacío, la transferencia no se
+ofrece y el formulario público (solo transferencia) bloquea la creación con 422
+(`PaymentMethodUnavailableError`); configurarlo es requisito para habilitar reservas públicas.
 
 ### Hechos de MercadoPago
 
@@ -1093,7 +1121,7 @@ cantidad de PCs lo justifican.
 | 3 | Entrega de mensajes | Solo copiar/pegar con plantillas; sin API de WhatsApp ni `wa.me` en v1. |
 | 4 | Holds | Transferencia **sin TTL** hasta confirmación/cancelación del admin; MP con TTL app-side de 30 min. |
 | 5 | Invitados | Usuarios NAC registrados (`is_demo=0`); sin invitado nombre+teléfono. |
-| 6 | Alias | `site_settings.transfer_alias`; si está vacío, solo se ofrece MercadoPago. |
+| 6 | Alias | `site_settings.transfer_alias`; si está vacío la creación pública por transferencia se bloquea con 422. |
 
 ### Abiertas (v1.2)
 
@@ -1227,6 +1255,7 @@ de alta, el precio, la disponibilidad, el control de PCs ni los flujos de WhatsA
   `total_selections`, `total_reservations`, `top` (máximo 5), `zero` (activos sin reservas) y
   `platform_share` (join `game_platforms`/`platforms`). `share` se calcula sobre selecciones, así
   que un juego multi-plataforma puede aportar a más de una plataforma y la suma puede superar 1.
-- **Formulario público.** Sigue siendo una demo: muestra el mismo selector multi-juego debajo de la
-  duración, lo mantiene en estado local y lo incluye en el mensaje y el objeto de éxito. **No persiste
-  ni llama al servicio real.**
+- **Formulario público.** F32 conectó el selector multi-juego al Server Action: envía los IDs
+  ordenados (posición 0 primaria), `createReservation` los persiste en la misma transacción y el
+  panel de éxito los lista en orden. Los juegos archivados siguen rechazándose para nuevas
+  selecciones.

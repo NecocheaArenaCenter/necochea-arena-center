@@ -3,7 +3,7 @@ last_updated: 2026-12-15
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
-version: 1.2
+version: 1.3
 doc_language: spanish
 ---
 
@@ -16,9 +16,10 @@ precios, cuenta de usuario y calendario. SQLite/libSQL persiste cuentas, sesione
 favoritos, precios, PCs y reservas. Desde F1 el backend de reservas (`lib/reservations/`) calcula la
 disponibilidad en el servidor y persiste reservas con claim atómico de `reservation_slots` (una
 violación de PK se traduce en `409`), estados `pending_payment` → `reserved` → `occupied` →
-`completed`/`cancelled` y snapshots de precio; el panel local (`admin/`) crea las reservas reales.
-El formulario público de reservas sigue siendo una demostración: no persiste solicitudes ni procesa
-pagos.
+`completed`/`cancelled` y snapshots de precio. El formulario público crea reservas reales mediante
+el Server Action `app/reservations/actions.ts` (requiere sesión verificada, pago por transferencia y
+alias configurado; la reserva queda `pending_payment` hasta que el admin confirme). El panel local
+(`admin/`) sigue administrando reservas, caja, mensajes y PCs.
 
 ## Technology Stack
 
@@ -34,7 +35,7 @@ pagos.
 
 | Slice | Description | Keywords | Entry points | Primary agents |
 |---|---|---|---|---|
-| Sitio público | Landing adaptable, catálogo, calendario mensual y diario de demostración del sitio público (sin persistencia), precios y contacto. | home, landing, juegos, plataformas, calendario, demo, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
+| Sitio público | Landing adaptable, catálogo, calendario mensual y diario con disponibilidad real, formulario público de reservas por transferencia, precios y contacto. | home, landing, juegos, plataformas, calendario, reservas, transferencia, mes, horarios, PCs, precios, CSS, responsive | `app/page.tsx`, `app/booking-calendar.tsx`, `app/booking-calendar-loader.tsx`, `app/reservations/actions.ts`, `app/reservation-success-panel.tsx`, `app/globals.css`, `docs/context/public-site-slice.md`, `lib/booking/team-size.ts` | implementer, reviewer |
 | Cuentas | Registro local, activación por WhatsApp, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
 | Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
 | Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `lib/reservations/`, `admin/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
@@ -102,8 +103,8 @@ docs/project.md              Entrada técnica canónica para agentes
 - Los juegos de una reserva son opcionales y no afectan precio ni disponibilidad. La selección se
   guarda ordenada en `reservation_games` (migración `0015`): la posición 0 es el juego primario
   (contrato de precarga futura de las PCs) y los juegos archivados se ocultan del selector pero siguen
-  resolviéndose en reservas existentes. El formulario público sigue siendo una demo y no persiste la
-  selección.
+  resolviéndose en reservas existentes. El formulario público envía la selección ordenada al Server
+  Action y la reserva la conserva.
 - Los juegos jugados de un perfil se calculan sobre reservas no canceladas donde el perfil es
   organizador o jugador registrado (`reservation_players.profile_id`), unidas a `reservation_games`:
   se cuenta cada reserva distinta una sola vez por juego, los invitados sin perfil no cuentan y los
@@ -112,8 +113,16 @@ docs/project.md              Entrada técnica canónica para agentes
 - El selector de juegos de una reserva usa un desplegable primario (estilo Duración) más un
   desplegable opcional de juegos adicionales y chips removibles. El primer chip es el primario; al
   cambiar el primario el anterior pasa a la lista adicional, al quitarlo se promueve el siguiente y
-  las selecciones se deduplican. El admin puede agrupar opciones por plataforma con `optgroup`; la
-  demo pública recibe solo `{id,title}`.
+  las selecciones se deduplican. El admin puede agrupar opciones por plataforma con `optgroup`; el
+  formulario público recibe solo `{id,title}`.
+- El formulario público exige sesión verificada (`getCurrentProfile()`); el organizador es el perfil
+  de la sesión y un envío anónimo devuelve error de autenticación sin crear filas. No acepta invitados
+  sin cuenta: los integrantes se resuelven en el servidor a perfiles reales (`is_demo = 0`), sin
+  repetidos y distintos del organizador. Solo ofrece transferencia
+  (`paymentMethod: 'transfer'`, `source: 'online'`, `visibility: 'public'`); si
+  `site_settings.transfer_alias` está vacío responde 422 (`PaymentMethodUnavailableError`) y no
+  crea filas. La reserva nace `pending_payment`, bloquea las PCs sin TTL y se confirma desde el
+  admin; la UI muestra alias, total, instrucciones y comprobante por WhatsApp sin API.
 - La organización de esta documentación por punto de entrada y slices adapta el método de
   [documentation-onrails](https://github.com/Nijnamovich/documentation-onrails) al proyecto NAC.
 
@@ -146,7 +155,7 @@ docs/project.md              Entrada técnica canónica para agentes
 
 - “La base SQLite local se prepara al iniciar el sitio; producción requiere variables Turso/libSQL.”
   → [accounts-slice](context/accounts-slice.md#known-gaps--accepted-debt).
-- “Estamos preparando el calendario online para que puedas reservar desde acá.”
-  → [public-site-slice](context/public-site-slice.md#known-gaps--accepted-debt).
+- “El formulario público exige sesión y crea reservas pendientes de pago por transferencia.”
+  → [public-site-slice](context/public-site-slice.md#how-it-works).
 - “Los datos simulados no se guardan entre solicitudes.”
   → [mock-data-slice](context/mock-data-slice.md#how-it-works).

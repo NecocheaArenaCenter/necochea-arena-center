@@ -185,7 +185,7 @@ async function HomeContent({ searchParams }: HomePageProps) {
               <div><span className="detail-icon">⌘</span><p><b>Hasta 6 jugadores</b><br />Reservá para todo el team</p></div>
             </div>
             <p className="coming-soon">
-              Consultá la disponibilidad por día y elegí una PC para iniciar una reserva de prueba.
+              Consultá la disponibilidad por día, elegí una PC y reservá tu turno con tu cuenta.
             </p>
           </div>
 

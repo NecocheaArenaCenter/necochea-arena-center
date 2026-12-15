@@ -8,7 +8,14 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
+import {
+  createPublicReservationAction,
+  type PublicReservationDetails,
+} from "@/app/reservations/actions";
+import ReservationSuccessPanel from "@/app/reservation-success-panel";
 import type {
   BoxMaintenance,
   PcBox,
@@ -29,7 +36,6 @@ type PlayerOption = {
   id: string;
   username: string;
   fullName?: string;
-  isDemo?: boolean;
 };
 
 type BookingCalendarProps = {
@@ -348,9 +354,6 @@ function TeammateAutocomplete({
                     {option.fullName ? (
                       <span className="booking-autocomplete__name">{option.fullName}</span>
                     ) : null}
-                    {option.isDemo ? (
-                      <span className="booking-autocomplete__demo">demo</span>
-                    ) : null}
                   </button>
                 </li>
               ))
@@ -378,6 +381,7 @@ export default function BookingCalendar({
   slotDurationMinutes,
   initialTeamSize,
 }: BookingCalendarProps) {
+  const router = useRouter();
   const todayDate = new Date(`${today}T12:00:00`);
   const [visibleMonth, setVisibleMonth] = useState(
     () => new Date(todayDate.getFullYear(), todayDate.getMonth(), 1)
@@ -388,9 +392,10 @@ export default function BookingCalendar({
   const [durationHours, setDurationHours] = useState(1);
   const [selectedGameIds, setSelectedGameIds] = useState<string[]>([]);
   const [inviteeUsernames, setInviteeUsernames] = useState<string[]>([]);
-  const [draftReservations, setDraftReservations] = useState<Reservation[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [confirmedReservation, setConfirmedReservation] =
+    useState<PublicReservationDetails | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const dialogRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -459,10 +464,6 @@ export default function BookingCalendar({
     });
   }, [selectedBox]);
 
-  const allReservations = useMemo(
-    () => [...reservations, ...draftReservations],
-    [reservations, draftReservations]
-  );
   const monthYear = visibleMonth.getFullYear();
   const monthIndex = visibleMonth.getMonth();
   const monthStart = new Date(monthYear, monthIndex, 1);
@@ -502,14 +503,14 @@ export default function BookingCalendar({
               slotStart,
               slotEnd,
               maintenance,
-              allReservations
+              reservations
             ) === "available"
           );
         }).every(Boolean)
       )
       .map((box) => ({ id: box.id, side: box.side, number: box.number }));
   }, [
-    allReservations,
+    reservations,
     boxes,
     durationHours,
     maintenance,
@@ -533,7 +534,7 @@ export default function BookingCalendar({
   const allocationWarning =
     allocationResult && allocation.length === playerCount ? allocationResult.warning : null;
 
-  // Keep the demo team size within the PCs free for the whole interval.
+  // Keep the team size within the PCs free for the whole interval.
   useEffect(() => {
     if (!allocationResult) return;
     const next = allocationResult.maxTeamSize >= 1 ? allocationResult.maxTeamSize : 1;
@@ -553,7 +554,7 @@ export default function BookingCalendar({
   );
 
   function getDaySummary(date: string) {
-    const dayReservations = allReservations.filter(
+    const dayReservations = reservations.filter(
       (reservation) =>
         reservation.date === date && reservation.status !== "cancelled"
     );
@@ -575,13 +576,16 @@ export default function BookingCalendar({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedDate(date);
     setSelectedBox(null);
-    setSuccessMessage(null);
+    setConfirmedReservation(null);
+    setFormError(null);
   }
 
   function closeDay() {
     setSelectedDate(null);
     setSelectedBox(null);
     setSelectedGameIds([]);
+    setConfirmedReservation(null);
+    setFormError(null);
   }
 
   function openReservation(boxId: string, startTime: string) {
@@ -593,7 +597,7 @@ export default function BookingCalendar({
     setSelectedGameIds([]);
     setInviteeUsernames(Array.from({ length: initialCount - 1 }, () => ""));
     setFormError(null);
-    setSuccessMessage(null);
+    setConfirmedReservation(null);
   }
 
   function updatePlayerCount(count: number) {
@@ -623,19 +627,13 @@ export default function BookingCalendar({
     setSelectedGameIds((current) => current.filter((value) => value !== id));
   }
 
-  function handleReservationSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleReservationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     if (!selectedDate || !selectedBox || !selectedTier) return;
-    const orderedGameTitles = selectedGameIds
-      .map((id) => games.find((game) => game.id === id)?.title ?? id)
-      .join(", ");
+
     if (!viewer) {
-      setSuccessMessage(
-        "Esto es una demostración: no se creó ni guardó ninguna reserva." +
-          (orderedGameTitles ? " Juegos: " + orderedGameTitles + "." : "")
-      );
-      setSelectedBox(null);
-      setFormError(null);
+      setFormError("Iniciá sesión para confirmar tu reserva.");
       return;
     }
 
@@ -647,20 +645,20 @@ export default function BookingCalendar({
       return;
     }
 
+    if (new Set(normalizedInvitees).size !== normalizedInvitees.length) {
+      setFormError("No se puede repetir el nick de otro integrante.");
+      return;
+    }
+    if (normalizedInvitees.includes(viewer.username.toLowerCase())) {
+      setFormError("No podés invitarte a vos mismo: el organizador ya ocupa tu lugar.");
+      return;
+    }
+
     const invitedProfiles = normalizedInvitees.map((username) =>
       inviteOptions.find((profile) => profile.username.toLowerCase() === username)
     );
     if (invitedProfiles.some((profile) => !profile)) {
       setFormError("Cada integrante debe tener una cuenta NAC registrada.");
-      return;
-    }
-    const validInvitedProfiles = invitedProfiles.filter(
-      (profile): profile is PlayerOption => profile !== undefined
-    );
-
-    const uniqueUsernames = new Set([viewer.username.toLowerCase(), ...normalizedInvitees]);
-    if (uniqueUsernames.size !== playerCount) {
-      setFormError("No se puede repetir el nick del organizador ni el de otro integrante.");
       return;
     }
 
@@ -669,39 +667,43 @@ export default function BookingCalendar({
       return;
     }
 
-    const startMinutes = toMinutes(selectedBox.startTime);
-    const endTime = toTime(startMinutes + durationHours * slotDurationMinutes);
-    const reservation: Reservation = {
-      id: `demo-reservation-${Date.now()}`,
-      date: selectedDate,
-      startTime: selectedBox.startTime,
-      endTime,
-      durationHours,
-      organizerProfileId: viewer.id,
-      playerProfileIds: [
-        viewer.id,
-        ...validInvitedProfiles.map((profile) => profile.id),
-      ],
-      boxIds: allocation,
-      gameIds: [...selectedGameIds],
-      status: "pending_payment",
-      paymentMethod: null,
-      hourlyPriceArs: selectedTier.hourlyPriceArs,
-      totalPriceArs: selectedTier.hourlyPriceArs * durationHours,
-      source: "online",
-    };
-
-    setDraftReservations((current) => [...current, reservation]);
-    setSuccessMessage(
-      "Reserva de prueba creada como pendiente de pago." +
-        (orderedGameTitles ? " Juegos: " + orderedGameTitles + "." : "") +
-        " Total: " +
-        formatPrice(reservation.totalPriceArs) +
-        ". No se guardará al recargar."
-    );
-    setSelectedGameIds([]);
-    setSelectedBox(null);
+    setIsSubmitting(true);
     setFormError(null);
+    try {
+      const result = await createPublicReservationAction({
+        date: selectedDate,
+        startTime: selectedBox.startTime,
+        durationHours,
+        teamSize: playerCount,
+        inviteeUsernames: normalizedInvitees,
+        preferredBoxId: selectedBox.boxId,
+        gameIds: [...selectedGameIds],
+      });
+
+      if (result.ok) {
+        setConfirmedReservation(result.reservation);
+        setSelectedBox(null);
+        setSelectedGameIds([]);
+        setFormError(null);
+        router.refresh();
+        return;
+      }
+
+      setFormError(result.message);
+      if (
+        result.status === 409 ||
+        result.status === 422 ||
+        result.code === "unauthenticated"
+      ) {
+        router.refresh();
+      }
+    } catch (error) {
+      console.error("Could not create the public NAC reservation.", error);
+      setFormError("No se pudo crear la reserva. Volvé a intentarlo.");
+      router.refresh();
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const visibleLegendStates: BoxState[] = canViewPastDays
@@ -710,9 +712,10 @@ export default function BookingCalendar({
 
   return (
     <div className="booking-calendar" id="calendario">
-      <p className="booking-demo-notice" role="note">
-        <strong>Reservas online en modo demo:</strong> todavía no se guardan. La apertura del
-        local está pendiente de confirmación. Por ahora coordinamos por WhatsApp.
+      <p className="booking-transfer-notice" role="note">
+        <strong>Reservas online con transferencia.</strong> La reserva queda pendiente hasta que confirmemos la transferencia.
+        Elegí día, horario y PCs; al confirmar te mostramos el alias y las instrucciones para
+        enviar el comprobante por WhatsApp.
       </p>
 
       <div className="booking-calendar__header">
@@ -812,10 +815,8 @@ export default function BookingCalendar({
             </div>
 
             <div className="booking-day-dialog__body">
-              {successMessage && (
-                <p className="booking-feedback booking-feedback--success" role="status">
-                  {successMessage}
-                </p>
+              {confirmedReservation && (
+                <ReservationSuccessPanel reservation={confirmedReservation} />
               )}
 
               {selectedBox && (
@@ -839,8 +840,20 @@ export default function BookingCalendar({
 
                 <form className="booking-form" onSubmit={handleReservationSubmit}>
                   <p className="booking-form__organizer">
-                    Organiza: <strong>{viewer?.username ?? "Invitado (demo)"}</strong>
+                    Organiza: <strong>{viewer ? viewer.username : "Iniciá sesión para reservar"}</strong>
                   </p>
+
+                  {!viewer && (
+                    <div className="booking-login-required" role="status">
+                      <p>Para reservar necesitás iniciar sesión con una cuenta verificada.</p>
+                      <Link className="button button--primary" href="/login">
+                        Iniciar sesión
+                      </Link>
+                      <Link className="booking-login-required__register" href="/registro">
+                        ¿No tenés cuenta? Registrate
+                      </Link>
+                    </div>
+                  )}
 
                   <label>
                     Cantidad de jugadores
@@ -915,7 +928,7 @@ export default function BookingCalendar({
                   </label>
 
                   <fieldset className="booking-form__games">
-                    <legend>Juegos (opcional · demo)</legend>
+                    <legend>Juegos (opcional)</legend>
                     <label>
                       ¿A qué van a jugar?
                       <select
@@ -973,8 +986,8 @@ export default function BookingCalendar({
                         })}
                       </div>
                     ) : null}
-                    <p className="booking-form__demo-note">
-                      El primer juego es el primario. En esta demo no se guarda.
+                    <p className="booking-form__note">
+                      El primer juego es el primario y se guarda con la reserva.
                     </p>
                   </fieldset>
 
@@ -1013,13 +1026,14 @@ export default function BookingCalendar({
                   <button
                     className="button button--primary booking-form__submit"
                     type="submit"
-                    disabled={allocation.length !== playerCount}
+                    disabled={isSubmitting || allocation.length !== playerCount}
                   >
-                    Confirmar reserva de prueba
+                    {isSubmitting ? "Creando reserva..." : "Confirmar reserva"}
                   </button>
-                  <p className="booking-form__demo-note">
-                    La solicitud queda como “En proceso de pago” solo en esta vista de prueba; no
-                    se guarda en una base de datos real.
+                  <p className="booking-form__note">
+                    Al confirmar, la reserva queda pendiente hasta que confirmemos la transferencia.
+                    Te mostramos el alias y las instrucciones para enviar el comprobante por
+                    WhatsApp.
                   </p>
                 </form>
             </section>
@@ -1047,7 +1061,7 @@ export default function BookingCalendar({
                   start,
                   end,
                   maintenance,
-                  allReservations
+                  reservations
                 )
               );
               const freeCount = slotStates.filter((state) => state === "available").length;
@@ -1072,14 +1086,14 @@ export default function BookingCalendar({
                                 start,
                                 end,
                                 maintenance,
-                                allReservations
+                                reservations
                               );
                               const playerUsername = getBoxPlayerUsername(
                                 selectedDate,
                                 box.id,
                                 start,
                                 end,
-                                allReservations,
+                                reservations,
                                 playerOptions
                               );
                               const boxDescription = playerUsername

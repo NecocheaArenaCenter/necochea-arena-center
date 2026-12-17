@@ -25,6 +25,11 @@ import type {
 } from "@/lib/mock-db";
 import { allocateBoxes } from "@/lib/reservations/allocation.mjs";
 import { clampTeamSize } from "@/lib/booking/team-size";
+import {
+  clearLatestTeamSelection,
+  consumeLatestTeamSelection,
+  subscribeTeamSelection,
+} from "@/app/booking-team-selection";
 
 type Viewer = {
   id: string;
@@ -403,6 +408,24 @@ export default function BookingCalendar({
   const isDayOpen = Boolean(selectedDate);
 
   useEffect(() => {
+    const applySelection = (count: number) => {
+      const next = clampTeamSize(count);
+      setPlayerCount(next);
+      setInviteeUsernames((current) =>
+        Array.from({ length: next - 1 }, (_, index) => current[index] ?? "")
+      );
+      setFormError(null);
+    };
+    const unsubscribe = subscribeTeamSelection(applySelection);
+    const latest = consumeLatestTeamSelection();
+    if (latest !== null) applySelection(latest);
+    return () => {
+      unsubscribe();
+      clearLatestTeamSelection();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!isDayOpen) return;
 
     const previousOverflow = document.body.style.overflow;
@@ -591,11 +614,11 @@ export default function BookingCalendar({
   function openReservation(boxId: string, startTime: string) {
     if (!selectedDate || selectedDate < today) return;
     setSelectedBox({ boxId, startTime });
-    const initialCount = clampTeamSize(initialTeamSize);
-    setPlayerCount(initialCount);
+    const currentCount = clampTeamSize(playerCount);
+    setPlayerCount(currentCount);
     setDurationHours(1);
     setSelectedGameIds([]);
-    setInviteeUsernames(Array.from({ length: initialCount - 1 }, () => ""));
+    setInviteeUsernames(Array.from({ length: currentCount - 1 }, () => ""));
     setFormError(null);
     setConfirmedReservation(null);
   }

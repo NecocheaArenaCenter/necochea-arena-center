@@ -95,14 +95,23 @@ afterAll(() => {
 
 describe("F17 pricing anchor wiring", () => {
   const pageSource = readFileSync(new URL("../app/page.tsx", import.meta.url), "utf8");
+  const pricingCardsSource = readFileSync(
+    new URL("../app/pricing-cards.tsx", import.meta.url),
+    "utf8"
+  );
   const calendarSource = readFileSync(
     new URL("../app/booking-calendar.tsx", import.meta.url),
     "utf8"
   );
   const cssSource = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-  it("sends pricing cards directly to the calendar anchor", () => {
-    expect(pageSource).toContain("?team=${price.playerCount}#calendario");
+  it("updates the pricing selection in place and scrolls to the calendar anchor", () => {
+    expect(pageSource).toContain("<PricingCards");
+    expect(pricingCardsSource).toContain("buildTeamSelectionUrl");
+    expect(pricingCardsSource).toContain("#calendario");
+    expect(pricingCardsSource).toContain("replaceState");
+    expect(pricingCardsSource).not.toContain("?team=");
+    expect(pageSource).not.toContain("?team=${price.playerCount}#calendario");
     expect(pageSource).not.toContain("?team=${price.playerCount}#reservas");
   });
 

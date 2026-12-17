@@ -26,12 +26,15 @@ describe("F16 clampTeamSize", () => {
 
 describe("F16 pricing card preselects team size", () => {
   const page = readSource("app/page.tsx");
+  const pricingCards = readSource("app/pricing-cards.tsx");
   const loader = readSource("app/booking-calendar-loader.tsx");
   const calendar = readSource("app/booking-calendar.tsx");
 
-  it("links each pricing card to the calendar anchor with the team query", () => {
-    expect(page).toContain("?team=${price.playerCount}#calendario");
-    expect(page).toContain("data-player-count={price.playerCount}");
+  it("selects the team size from each pricing card button without reloading", () => {
+    expect(pricingCards).toContain("<button");
+    expect(pricingCards).toContain('type="button"');
+    expect(pricingCards).toContain("data-player-count={price.playerCount}");
+    expect(pricingCards).toContain("requestTeamSelection(price.playerCount)");
   });
 
   it("awaits searchParams and derives the initial team size", () => {
@@ -50,7 +53,7 @@ describe("F16 pricing card preselects team size", () => {
   });
 
   it("sizes the invitee list when opening a reservation", () => {
-    expect(calendar).toContain("setInviteeUsernames(Array.from({ length: initialCount - 1 }");
+    expect(calendar).toContain("setInviteeUsernames(Array.from({ length: currentCount - 1 }");
     expect(calendar).not.toContain("setInviteeUsernames([])");
   });
 });

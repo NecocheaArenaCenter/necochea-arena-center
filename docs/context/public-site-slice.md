@@ -3,7 +3,7 @@ last_updated: 2026-12-17
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.4
+version: 1.5
 ---
 
 # Public Site — Slice Generalities
@@ -28,6 +28,10 @@ visualmente al sitio, pero su lógica vive en el slice de cuentas.
 
 - `app/page.tsx` — composición del Home y consumo de plataformas, juegos y tarifas leídos de la
   base de datos.
+- `app/pricing-cards.tsx` — tarjetas de precio como botones cliente que seleccionan el tamaño de
+  equipo, sincronizan la URL y desplazan a `#calendario`.
+- `app/booking-team-selection.ts` — store de módulo para la selección de equipo entre las tarjetas
+  de precio y el calendario, con acotado 1–6 y armado de la URL `?team=N#calendario`.
 - `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
 - `app/booking-calendar.tsx` — calendario mensual/diario con disponibilidad real y formulario
   público de reserva (login requerido, vista previa de PCs, selector de juegos primario primero).
@@ -70,9 +74,15 @@ y acceso al juego en su plataforma; una invitación informa que NAC puede
 preparar otros títulos. Roblox se
 muestra dentro de «Otros»; sus modos y duración se indican como variables porque dependen de la
 experiencia elegida. Las imágenes de las cartas y del Home se cargan con `next/image`.
-Las tarjetas de precio enlazan a `?team=N#reservas`: al elegir una, la página baja a la sección
-de reservas y el formulario inicializa la cantidad de jugadores con ese tamaño de equipo, acotado
-a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el formulario.
+Las tarjetas de precio en `#precios` son botones cliente (`app/pricing-cards.tsx`): al elegir una,
+`requestTeamSelection` (`app/booking-team-selection.ts`) acota la cantidad de jugadores a 1–6
+(`lib/booking/team-size.ts`) y la retiene en un store de módulo; el calendario suscribe al montar y
+aplica el pedido retenido aunque haya llegado antes. La página desplaza a `#calendario` con
+animación suave (o sin animación si `prefers-reduced-motion` está activo, respetando el
+`scroll-margin-top` de la cabecera fija) y actualiza la URL a `?team=N#calendario` con
+`history.replaceState`, preservando `cuenta` y `reset`, sin recargar ni agregar una entrada de
+historial. Un enlace directo `?team=N` sigue inicializando la cantidad inicial vía `searchParams` en
+`app/page.tsx` y `BookingCalendarLoader`; el valor sigue siendo editable desde el formulario.
 
 ## Conventions of this slice
 
@@ -108,8 +118,10 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
 - El selector de juegos del formulario público envía los IDs ordenados con el primario primero;
   la selección persiste en `reservation_games` y se muestra en el panel de éxito. El desplegable
   primario, el opcional y los chips removibles mantienen la misma interacción.
-- Las tarjetas de precio enlazan a la sección de reservas con el query `team`; el tamaño de equipo
-  inicial debe permanecer entre 1 y 6 jugadores.
+- Las tarjetas de precio son botones cliente que seleccionan el tamaño de equipo en el lugar, sin
+  recarga ni enlaces de ancla con query: llaman a `requestTeamSelection`, desplazan a `#calendario`
+  y sincronizan la URL a `?team=N#calendario` con `history.replaceState` (preservando `cuenta` y
+  `reset`). El tamaño de equipo inicial o deep-linkeado permanece acotado a 1–6 jugadores.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.
 
 ## Dependencies

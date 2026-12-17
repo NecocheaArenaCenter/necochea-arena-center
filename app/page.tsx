@@ -5,14 +5,11 @@ import AuthDialog from "@/app/auth-dialog";
 import BookingCalendarLoader from "@/app/booking-calendar-loader";
 import GameCatalog from "@/app/game-catalog";
 import NavScrollSpy from "@/app/nav-scrollspy";
+import PricingCards from "@/app/pricing-cards";
 import { getCurrentProfile } from "@/lib/auth/session";
 import { getCatalogData, getSiteContacts, getSiteSettings, getUserAreaData } from "@/lib/db/queries";
 import { formatSiteHours } from "@/lib/site-hours";
 import { clampTeamSize } from "@/lib/booking/team-size";
-
-function formatPrice(amount: number) {
-  return `$${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(amount)}`;
-}
 
 function renderLines(value: string) {
   return value.split("\n").map((line, index) => (
@@ -210,25 +207,8 @@ async function HomeContent({ searchParams }: HomePageProps) {
               Precios claros por hora. Si reservás más tiempo, el valor se calcula por cada hora del turno.
             </p>
           </div>
-          <div className="price-grid">
-            {prices.map((price) => (
-            <a
-              className={`price-card ${price.isFeatured ? "price-card--featured" : ""}`}
-              key={price.playerCount}
-              href={`?team=${price.playerCount}#calendario`}
-              data-player-count={price.playerCount}
-              aria-label={`${price.label}: ${formatPrice(price.hourlyPriceArs)} por hora. Ver disponibilidad y reservar`}
-            >
-              <span className="price-card__players">{price.label}</span>
-              <p className="price-card__amount">{formatPrice(price.hourlyPriceArs)}<span> / hora</span></p>
-              {price.isFeatured && (
-                <span className="price-card__note">EL FAVORITO DEL TEAM</span>
-              )}
-            </a>
-            ))}
-          </div>
+          <PricingCards prices={prices} />
           <p className="pricing-note"><span>*</span> El valor total corresponde al precio por hora multiplicado por la duración del turno.</p>
-          <a className="button button--primary pricing-cta" href="#reservas">Quiero reservar <span aria-hidden="true">↗</span></a>
         </section>
 
         <section className="contact-section" id="contacto" aria-labelledby="contact-title">

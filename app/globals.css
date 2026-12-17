@@ -1156,6 +1156,7 @@ a {
 }
 
 .price-card {
+  width: 100%;
   min-height: 158px;
   display: flex;
   flex-direction: column;
@@ -1164,6 +1165,11 @@ a {
   padding: 21px;
   border: 1px solid var(--line);
   background: #101412;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
   transition: border-color 180ms ease, transform 180ms ease;
 }
 
@@ -1216,10 +1222,6 @@ a {
 
 .pricing-note span {
   color: var(--accent);
-}
-
-.pricing-cta {
-  margin-top: 24px;
 }
 
 .contact-section {

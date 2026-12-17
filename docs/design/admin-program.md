@@ -3,7 +3,7 @@ last_updated: 2026-12-17
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.7
+version: 1.8
 doc_language: spanish
 ---
 
@@ -119,6 +119,15 @@ abre un formulario inline con **Código de área** y **Número (sin 15)** (preca
 `+549...`; responde `{ id, username, phone, phone_display, phone_verified_at }`; la UI actualiza el
 detalle y recarga la lista para que vCard, copiar número y WhatsApp usen el teléfono nuevo. Es
 admin-only y de loopback, igual que el resto del panel.
+
+**Editar usuario y nombre (F36).** La fila Nombre del bloque Datos del detalle agrega **Editar
+usuario y nombre**: abre un formulario inline con **Usuario** y **Nombre completo**, botones
+**Guardar** / **Cancelar**, error inline desde `fields.username` o `fields.full_name` y mensaje
+**Datos actualizados.** al guardar. Solo existe en el detalle (no en las filas de la lista).
+`POST /api/users/:id/identity` acepta `{ username, full_name }` (trim; username en minúsculas y
+`/^[a-z0-9_]{3,24}$/`; `full_name` de 2 a 100 caracteres) y responde `{ id, username, full_name }`;
+la UI actualiza el detalle y recarga la lista de Usuarios. Es admin-only y de loopback, igual que
+el resto del panel.
 
 ## 2. Opciones de arquitectura
 
@@ -1562,3 +1571,36 @@ el acceso al admin.
   (perfil, token de bienvenida, reserva, slot y evento), el endpoint HTTP con `no-store`, el
   cableado estático del hook y las pantallas (incluidas las pausas por modal), y la validez/tamaños
   de los archivos de favicon.
+
+## Anexo F36 - Edición administrativa de usuario y nombre
+
+**Alcance implementado en el admin local.** `POST /api/users/:id/identity` permite corregir el nick
+(`profiles.username`) y el nombre completo (`profiles.full_name`) de un perfil real desde el detalle
+de Usuarios. La operación es solo loopback + JSON como el resto de las escrituras del panel; no
+requiere migración porque la unicidad global case-insensitive del nick ya existe
+(`profiles_username_global`). No se tocan otros datos de la base, ni Cloudflare/HSTS.
+
+- **Entrada y validación.** Acepta `{ username, full_name }`; ambos se recortan (`trim`) y el nick se
+  pasa a minúsculas. El nick debe cumplir `/^[a-z0-9_]{3,24}$/` y `full_name` debe tener entre 2 y
+  100 caracteres. Un fallo de validación responde `400` con `fields.username` o
+  `fields.full_name` y un mensaje en español.
+- **Reglas de perfil y unicidad.** `404` si el perfil no existe; `409` para perfiles demo
+  (`is_demo = 1`); los perfiles `admin` se pueden editar. Si otro perfil ya usa el mismo nick sin
+  distinguir mayúsculas/minúsculas, responde `409` con `fields.username` `Ese nick ya está en uso.`
+  (mismo mensaje si el índice único lo detecta al escribir).
+- **Escritura mínima.** La transacción `BEGIN IMMEDIATE` (`withWriteTransaction`) actualiza solo
+  `profiles.username` y `profiles.full_name` en una única escritura. No cambia `phone`, `email`,
+  `role`, contraseña ni `phone_verified_at`. Las sesiones activas (indexadas por id de perfil)
+  siguen vigentes y el nick nuevo pasa a ser el identificador de login.
+- **Respuesta compacta.** `200` con `{ id, username, full_name }`. La UI actualiza el detalle y
+  recarga la lista de Usuarios.
+- **UI (`UserDetailModal`).** En el bloque Datos, la fila Nombre agrega **Editar usuario y nombre**,
+  que abre campos inline **Usuario** y **Nombre completo** con etiquetas accesibles, botones
+  **Guardar** / **Cancelar**, error inline (mensaje de `fields.username` o `fields.full_name`) y
+  éxito **Datos actualizados.** Mientras guarda, los controles se deshabilitan. No se agrega
+  edición inline en la lista; se mantienen las acciones F30/F34.
+- **Pruebas.** `tests/admin.f36.test.ts` cubre validación `400` con mensajes en español, `404`,
+  `409` demo y nick duplicado case-insensitive (incluido el usado por un perfil demo), admin
+  permitido, forma compacta de la respuesta, `phone`/`email`/`role`/hash/`phone_verified_at`
+  intactos, cambios no-op y solo de mayúsculas, propagación a la lista y bienvenidas pendientes, y
+  el cableado estático de ruta, API y UI.

@@ -101,6 +101,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `POST /api/users/:id/reset-password` | Genera una contraseña temporal de 10 caracteres, la devuelve una sola vez y marca `must_change_password` |
 | `POST /api/users/:id/delete` | Borra definitivamente un usuario real no admin sin reservas ni sesiones de juego; 404/409 sin borrado parcial y libera nick/correo |
 | `POST /api/users/:id/phone` | Edita solo `profiles.phone` (normaliza `{ phone_area, phone_number }` o `{ phone }` a `+549...`); 400/404/409 demo, admin permitido, duplicados permitidos y `phone_verified_at` intacto |
+| `POST /api/users/:id/identity` | Edita solo `profiles.username` y `profiles.full_name` (trim, nick en minúsculas `/^[a-z0-9_]{3,24}$/`, nombre 2-100); 400/404/409 demo o nick duplicado case-insensitive, admin permitido, sesiones y login por id conservados |
 
 Las respuestas de escritura de reservas devuelven la reserva con la misma forma que
 `GET /api/reservations` (incluye `players[]`, `boxes[]`, `end_date` y datos de confirmación).
@@ -332,6 +333,12 @@ nocturna con slots en ambos días. Al terminar, detener el server y borrar la co
   `fields.phone` o **Teléfono actualizado.** y refresca detalle y lista para que vCard, copiar número y
   WhatsApp usen el teléfono nuevo. Los perfiles demo responden 409; el admin se puede editar y no hay
   restricción de duplicados. `phone_verified_at` no cambia.
+  **Editar usuario y nombre** (F36) también vive solo en el detalle (fila Nombre del bloque Datos):
+  campos inline **Usuario** y **Nombre completo**, **Guardar** / **Cancelar**, error inline de
+  `fields.username` / `fields.full_name` y **Datos actualizados.** al guardar; llama a
+  `POST /api/users/:id/identity` y refresca detalle y lista de Usuarios. Los perfiles demo responden 409;
+  el admin se puede editar; el nick nuevo queda como identificador de login y las sesiones activas
+  (indexadas por id de perfil) siguen vigentes.
 - **PCs:** 12 boxes demo (solo lectura) con sesión actual y próximas reservas, más la tarjeta **Pilot** de DarioPC (registrado/en línea, últimos comandos y acciones) que envía comandos cuando el agente está online. **Dashboard / Juegos / Contenido web / Cierres:** sin cambios funcionales.
 
 ## WhatsApp y contactos (F33)

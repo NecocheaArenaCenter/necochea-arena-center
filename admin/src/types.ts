@@ -317,6 +317,17 @@ export interface UpdateUserPhoneResult {
   phone_verified_at: string | null;
 }
 
+export interface UpdateUserIdentityInput {
+  username: string;
+  full_name: string;
+}
+
+export interface UpdateUserIdentityResult {
+  id: string;
+  username: string;
+  full_name: string;
+}
+
 export interface WelcomePendingRow {
   profile_id: string;
   username: string;

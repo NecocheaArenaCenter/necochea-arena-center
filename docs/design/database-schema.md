@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-09
+last_updated: 2026-12-17
 status: active
 description: Referencia completa del esquema SQLite/libSQL de NAC, ERD por dominio y revisión de diseño priorizada.
 tags: [design, base-de-datos, erd, sqlite, libsql, revision]
-version: 1.3
+version: 1.4
 doc_language: spanish
 ---
 
@@ -577,8 +577,9 @@ tarifas (5.000 a 24.000 ARS/hora). Ninguna reserva referencia esta tabla por FK.
 
 #### `game_favorites`
 
-**Propósito.** Juegos favoritos por perfil; alimenta el ranking del carrusel y el estado del botón de
-favorito.
+**Propósito.** Juegos favoritos por perfil; alimenta el conteo global por juego que muestran las
+tarjetas, la ficha de juego y el panel admin, y el estado del botón de favorito. El sitio público no
+tiene carrusel de favoritos.
 
 **PK/FK.** `PRIMARY KEY (profile_id, game_id)`; `profile_id` y `game_id` con FK `ON DELETE CASCADE`.
 

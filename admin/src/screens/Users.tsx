@@ -180,6 +180,18 @@ export function Users() {
             );
             setReloadKey((value) => value + 1);
           }}
+          onIdentityUpdated={(result) => {
+            setDetail((current) =>
+              current && current.id === result.id
+                ? {
+                    ...current,
+                    username: result.username,
+                    full_name: result.full_name,
+                  }
+                : current
+            );
+            setReloadKey((value) => value + 1);
+          }}
         />
       ) : null}
 

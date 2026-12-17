@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { ApiError, updateUserPhone } from "../api";
+import { ApiError, updateUserIdentity, updateUserPhone } from "../api";
 import { downloadContact, normalizeContactPhone } from "../contact";
 import { shortDate } from "../format";
-import type { Profile, UpdateUserPhoneResult } from "../types";
+import type { Profile, UpdateUserIdentityResult, UpdateUserPhoneResult } from "../types";
 import { Modal } from "./Modal";
 
 // Mirrors lib/messages/phone.mjs splitStoredPhone for prefilling the edit form.
@@ -51,12 +51,14 @@ export function UserDetailModal({
   onReset,
   onRecover,
   onPhoneUpdated,
+  onIdentityUpdated,
 }: {
   profile: Profile;
   onClose: () => void;
   onReset: (profile: Profile) => void;
   onRecover: (profile: Profile) => void;
   onPhoneUpdated: (result: UpdateUserPhoneResult) => void;
+  onIdentityUpdated: (result: UpdateUserIdentityResult) => void;
 }) {
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [editingPhone, setEditingPhone] = useState(false);
@@ -65,8 +67,73 @@ export function UserDetailModal({
   const [savingPhone, setSavingPhone] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [phoneSaved, setPhoneSaved] = useState(false);
+  const [editingIdentity, setEditingIdentity] = useState(false);
+  const [identityUsername, setIdentityUsername] = useState("");
+  const [identityFullName, setIdentityFullName] = useState("");
+  const [savingIdentity, setSavingIdentity] = useState(false);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [identityErrorField, setIdentityErrorField] = useState<
+    "username" | "full_name" | null
+  >(null);
+  const [identitySaved, setIdentitySaved] = useState(false);
   const played = profile.games_played ?? [];
   const contactPhone = normalizeContactPhone(profile.phone);
+
+  function startEditIdentity() {
+    setIdentityUsername(profile.username);
+    setIdentityFullName(profile.full_name);
+    setIdentityError(null);
+    setIdentityErrorField(null);
+    setIdentitySaved(false);
+    setEditingIdentity(true);
+  }
+
+  function cancelEditIdentity() {
+    setEditingIdentity(false);
+    setIdentityError(null);
+    setIdentityErrorField(null);
+  }
+
+  function clearIdentityError(field: "username" | "full_name") {
+    if (identityErrorField === null || identityErrorField === field) {
+      setIdentityError(null);
+      setIdentityErrorField(null);
+    }
+  }
+
+  async function saveIdentity(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingIdentity(true);
+    setIdentityError(null);
+    setIdentityErrorField(null);
+    try {
+      const result = await updateUserIdentity(profile.id, {
+        username: identityUsername.trim(),
+        full_name: identityFullName.trim(),
+      });
+      onIdentityUpdated(result);
+      setEditingIdentity(false);
+      setIdentitySaved(true);
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        if (caught.fields?.username) {
+          setIdentityErrorField("username");
+          setIdentityError(caught.fields.username);
+        } else if (caught.fields?.full_name) {
+          setIdentityErrorField("full_name");
+          setIdentityError(caught.fields.full_name);
+        } else {
+          setIdentityErrorField(null);
+          setIdentityError(caught.message);
+        }
+      } else {
+        setIdentityErrorField(null);
+        setIdentityError(caught instanceof Error ? caught.message : String(caught));
+      }
+    } finally {
+      setSavingIdentity(false);
+    }
+  }
 
   function startEditPhone() {
     const parts = splitStoredPhone(profile.phone);
@@ -145,7 +212,86 @@ export function UserDetailModal({
             </div>
             <div className="user-detail__row">
               <dt>Nombre</dt>
-              <dd>{profile.full_name}</dd>
+              <dd>
+                <div className="user-detail__identity">
+                  <span>{profile.full_name}</span>
+                  <button
+                    type="button"
+                    className="button button--ghost button--sm"
+                    onClick={startEditIdentity}
+                    disabled={editingIdentity || savingIdentity}
+                  >
+                    Editar usuario y nombre
+                  </button>
+                </div>
+                {editingIdentity ? (
+                  <form className="user-detail__identity-form" onSubmit={saveIdentity}>
+                    <div className="form-grid">
+                      <div className="form-field">
+                        <label className="form-field__label" htmlFor="user-identity-username">
+                          Usuario
+                        </label>
+                        <input
+                          id="user-identity-username"
+                          value={identityUsername}
+                          maxLength={24}
+                          required
+                          autoComplete="username"
+                          disabled={savingIdentity}
+                          onChange={(event) => {
+                            setIdentityUsername(event.target.value);
+                            clearIdentityError("username");
+                          }}
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label className="form-field__label" htmlFor="user-identity-full-name">
+                          Nombre completo
+                        </label>
+                        <input
+                          id="user-identity-full-name"
+                          value={identityFullName}
+                          maxLength={100}
+                          required
+                          autoComplete="name"
+                          disabled={savingIdentity}
+                          onChange={(event) => {
+                            setIdentityFullName(event.target.value);
+                            clearIdentityError("full_name");
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {identityError ? (
+                      <p className="field-error" role="alert">
+                        {identityError}
+                      </p>
+                    ) : null}
+                    <div className="user-detail__actions">
+                      <button
+                        type="submit"
+                        className="button button--primary button--sm"
+                        disabled={savingIdentity}
+                      >
+                        {savingIdentity ? "Guardando..." : "Guardar"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost button--sm"
+                        onClick={cancelEditIdentity}
+                        disabled={savingIdentity}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {identitySaved ? (
+                  <p className="form-hint" role="status">
+                    Datos actualizados.
+                  </p>
+                ) : null}
+              </dd>
             </div>
             <div className="user-detail__row">
               <dt>Correo</dt>

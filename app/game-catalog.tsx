@@ -49,15 +49,6 @@ export default function GameCatalog({
     favoriteCounts.set(favorite.gameId, (favoriteCounts.get(favorite.gameId) ?? 0) + 1);
   }
 
-  const popularGames = games
-    .map((game, index) => ({
-      game,
-      index,
-      count: favoriteCounts.get(game.id) ?? 0,
-    }))
-    .sort((left, right) => right.count - left.count || left.index - right.index)
-    .slice(0, 5)
-    .map(({ game }) => game);
   const selectedPlatform = platforms.find(({ id }) => id === selectedPlatformId);
   const platformGames = selectedPlatform
     ? getGamesForPlatform(games, selectedPlatform.id)
@@ -84,36 +75,6 @@ export default function GameCatalog({
 
   return (
     <>
-      <div
-        className="games-rail"
-        role="list"
-        aria-label="Los cinco juegos con más favoritos"
-      >
-        {popularGames.map((game, index) => {
-          const favoriteCount = favoriteCounts.get(game.id) ?? 0;
-
-          return (
-            <article className="game-card" key={game.id} role="listitem">
-              <button
-                className="game-card__open"
-                type="button"
-                aria-label={`Ver ficha de ${game.title}`}
-                onClick={() => openGameDetails(game.id)}
-              >
-                <GameCardArtwork game={game} sizes="(max-width: 680px) 78vw, 250px" />
-              </button>
-              <span className="game-card__index">{String(index + 1).padStart(2, "0")}</span>
-              <GameFavoriteButton
-                game={game}
-                count={favoriteCount}
-                isFavorite={isGameFavorited(game.id)}
-                favoriteProfileId={favoriteProfileId}
-              />
-            </article>
-          );
-        })}
-      </div>
-      <div className="rail-hint"><span>DESLIZÁ PARA VER MÁS</span><i /></div>
       <aside className="game-platform-notice" aria-label="Requisito para jugar">
         <span className="game-platform-notice__icon" aria-hidden="true">i</span>
         <p>

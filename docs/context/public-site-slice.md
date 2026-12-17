@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.3
+version: 1.4
 ---
 
 # Public Site — Slice Generalities
@@ -45,18 +45,21 @@ visualmente al sitio, pero su lógica vive en el slice de cuentas.
 
 La ruta `/` es un Server Component. El catálogo, sus favoritos y los precios se leen desde
 SQLite/libSQL mediante `lib/db/queries.ts`; `lib/mock-db/seed.ts` solo aporta datos de muestra para
-la carga inicial. El carrusel muestra los cinco juegos con más favoritos y un usuario autenticado
-puede alternarlos con persistencia; los cambios se comparten con las tarjetas por plataforma. El
-calendario del cliente muestra un mes a la
-vez; al seleccionar un día, renderiza los turnos desde la hora de apertura hasta el cierre y muestra
-la disponibilidad persistida. Al enviar el formulario, un usuario con sesión verificada crea una
+la carga inicial. La sección Juegos muestra primero el aviso `game-platform-notice` («Antes de
+venir») y después el catálogo por plataforma con ancla `#catalogo` (plataformas, juegos y rails de
+juegos por plataforma); la invitación `game-catalog-invite` queda al final. No hay carrusel público
+de favoritos: los favoritos siguen en las tarjetas y en la ficha modal (`GameDetailDialog`), y un
+usuario autenticado puede alternarlos con persistencia compartida entre tarjetas y ficha. El
+carrusel de favoritos de la cuenta (`app/cuenta/...`) es independiente del Home. El calendario del
+cliente muestra un mes a la vez; al seleccionar un día, renderiza los turnos desde la hora de
+apertura hasta el cierre y muestra la disponibilidad persistida. Al enviar el formulario, un usuario con sesión verificada crea una
 reserva real por transferencia: el organizador es el perfil de la sesión, los invitados se resuelven
 en el servidor a perfiles reales (`is_demo = 0`) y las PCs definitivas las asigna el servicio. La
 reserva nace `pending_payment` y bloquea sus franjas; el panel de éxito muestra estado, fecha y
 hora, PCs, jugadores, juegos ordenados, total, alias e instrucciones para transferir y enviar el
 comprobante por WhatsApp. El servidor comprueba el rol antes de enviar
 datos históricos: visitantes y usuarios ven hoy y fechas futuras; admins pueden consultar fechas
-anteriores. El tooltip de cada PC reservada identifica al jugador asignado a ese box. Los enlaces de navegación desplazan a secciones de la misma página; «Juegos» apunta a `#catalogo`, el catálogo por plataforma, que queda debajo de los favoritos y compensa la cabecera fija con `scroll-margin-top`. El catálogo permite filtrar juegos por
+anteriores. El tooltip de cada PC reservada identifica al jugador asignado a ese box. Los enlaces de navegación desplazan a secciones de la misma página; «Juegos» apunta a `#catalogo`, el catálogo por plataforma, que compensa la cabecera fija con `scroll-margin-top`. El catálogo permite filtrar juegos por
 plataforma; las cartas muestran solo la imagen y al seleccionarla se abre una ficha modal integrada
 con portada, detalles y favorito. La ficha entra con una animación breve y adaptable a preferencias
 de movimiento reducido; permanece por encima del resto del contenido y se cierra con su botón, Escape
@@ -74,6 +77,10 @@ a 1–6 por `lib/booking/team-size.ts`; el valor sigue siendo editable desde el 
 ## Conventions of this slice
 
 - Conservar navegación por anclas y jerarquía de secciones en escritorio y celular.
+- La sección Juegos mantiene el orden aviso «Antes de venir» (`game-platform-notice`) →
+  catálogo por plataforma (`#catalogo`) → invitación (`game-catalog-invite`); no hay carrusel
+  público de favoritos. Los favoritos viven en las tarjetas y la ficha (`GameDetailDialog`), y el
+  carrusel de la cuenta (`app/cuenta/...`) es independiente.
 - Las cartas obtienen su arte de `imagePath` en cada juego del catálogo; mantener los archivos locales
   en `public/images/games/`.
 - Usar `object-fit: cover` para llenar las cartas y conservar un encuadre centrado.

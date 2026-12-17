@@ -1270,6 +1270,74 @@ function updateUserPhoneRecord(id, body) {
   }
 }
 
+// F36 admin edit-identity: only profiles.username and profiles.full_name change.
+// Demo profiles stay read-only, admin profiles are allowed, phone/email/role/
+// password/phone_verified_at are never touched and the nick stays globally
+// unique (case-insensitive, like the profiles_username_global index).
+function validateUpdateUserIdentityBody(body) {
+  plainBody(body);
+  const fields = {};
+  const username =
+    typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
+  if (!USERNAME_PATTERN.test(username)) {
+    fields.username =
+      "El nick debe tener entre 3 y 24 caracteres: letras, números o guion bajo.";
+  }
+  const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+  if (fullName.length < 2 || fullName.length > 100) {
+    fields.full_name = "Ingresá nombre y apellido (2 a 100 caracteres).";
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { username, fullName };
+}
+
+function updateUserIdentityRecord(id, body) {
+  const input = validateUpdateUserIdentityBody(body);
+  try {
+    return withWriteTransaction(() => {
+      const profile = one(
+        "SELECT id, username, full_name, is_demo FROM profiles WHERE id = ?",
+        id
+      );
+      if (!profile) fail(404, "No existe el usuario.");
+      if (Number(profile.is_demo) === 1) {
+        fail(409, "No se puede editar el usuario de un perfil demo.");
+      }
+      const duplicate = one(
+        "SELECT id FROM profiles WHERE lower(username) = ? AND id <> ? LIMIT 1",
+        input.username,
+        id
+      );
+      if (duplicate) {
+        fail(409, "Ese nick ya está en uso.", {
+          username: "Ese nick ya está en uso.",
+        });
+      }
+      run(
+        "UPDATE profiles SET username = ?, full_name = ? WHERE id = ?",
+        input.username,
+        input.fullName,
+        id
+      );
+      return {
+        id: profile.id,
+        username: input.username,
+        full_name: input.fullName,
+      };
+    });
+  } catch (error) {
+    if (sqliteKind(error) === "unique") {
+      const message = errorMessage(error);
+      if (message.includes("profiles_username_global") || message.includes("profiles.username")) {
+        fail(409, "Ese nick ya está en uso.", {
+          username: "Ese nick ya está en uso.",
+        });
+      }
+    }
+    mapWriteError(error);
+  }
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -3953,6 +4021,12 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const userIdentityMatch = /^\/api\/users\/([^/]+)\/identity$/.exec(pathname);
+  if (userIdentityMatch) {
+    sendJson(response, 200, updateUserIdentityRecord(routeId(userIdentityMatch[1]), body));
+    return;
+  }
+
   const resetPasswordMatch = /^\/api\/users\/([^/]+)\/reset-password$/.exec(pathname);
   if (resetPasswordMatch) {
     sendJson(response, 200, resetUserPasswordRecord(routeId(resetPasswordMatch[1])));
@@ -4471,6 +4545,8 @@ export {
   resetUserPasswordRecord,
   deleteUserRecord,
   updateUserPhoneRecord,
+  updateUserIdentityRecord,
+  validateUpdateUserIdentityBody,
   validateCreateUserBody,
   validateSettingsBody,
   validateCreateBody,

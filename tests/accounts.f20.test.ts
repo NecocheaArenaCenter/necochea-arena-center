@@ -77,12 +77,15 @@ describe("F20 Juegos anchors the platform catalog", () => {
     expect(nav.includes('href="#juegos"')).toBe(false);
   });
 
-  it("puts the anchor on the platform grid below the favorites rail", () => {
+  it("puts the anchor on the platform grid below the platform notice", () => {
     const catalog = readSource("app/game-catalog.tsx");
-    const favorites = catalog.indexOf('className="games-rail"');
+    const notice = catalog.indexOf("game-platform-notice");
     const anchor = catalog.indexOf('id="catalogo"');
-    expect(favorites).toBeGreaterThan(-1);
-    expect(anchor).toBeGreaterThan(favorites);
+    expect(notice).toBeGreaterThan(-1);
+    expect(anchor).toBeGreaterThan(notice);
+    expect(catalog.includes('aria-label="Los cinco juegos con más favoritos"')).toBe(false);
+    expect(catalog.includes("rail-hint")).toBe(false);
+    expect(catalog.includes("popularGames")).toBe(false);
   });
 
   it("adds scroll margin for the fixed header on desktop and mobile", () => {

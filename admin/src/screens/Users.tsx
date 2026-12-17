@@ -11,6 +11,7 @@ import { UserDetailModal } from "../components/UserDetailModal";
 import { shortDate } from "../format";
 import type { Profile } from "../types";
 import { useApi } from "../useApi";
+import { useDataVersion } from "../useDataVersion";
 
 function deleteBlockedReason(profile: Profile): string | null {
   if (profile.role === "admin") return "No se puede borrar una cuenta de administrador.";
@@ -20,13 +21,16 @@ function deleteBlockedReason(profile: Profile): string | null {
 
 export function Users() {
   const [reloadKey, setReloadKey] = useState(0);
-  const { data, loading, error } = useApi(fetchProfiles, [reloadKey]);
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<Profile | null>(null);
   const [resetting, setResetting] = useState<Profile | null>(null);
   const [recovering, setRecovering] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState<Profile | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const paused =
+    creating || detail !== null || resetting !== null || recovering !== null || deleting !== null;
+  const dataTick = useDataVersion(paused);
+  const { data, loading, error } = useApi(fetchProfiles, [reloadKey, dataTick]);
   const profiles = data ?? [];
   const admins = profiles.filter((profile) => profile.role === "admin").length;
 

@@ -24,6 +24,7 @@ import {
   bucketReservations,
 } from "../reservation-groups";
 import { useApi } from "../useApi";
+import { useDataVersion } from "../useDataVersion";
 import { UserAutocomplete } from "../components/UserAutocomplete";
 import type { AddPlayerPayload, ReservationRow } from "../types";
 
@@ -627,15 +628,16 @@ export function Reservations({
   onToday?: () => void;
 }) {
   const [refreshToken, setRefreshToken] = useState(0);
-  const grouped = date === todayISO();
-  const { data, loading, error } = useApi(
-    () => (grouped ? fetchReservationsRange(HISTORY_FROM, FUTURE_TO) : fetchReservations(date)),
-    [date, refreshToken]
-  );
   const [selected, setSelected] = useState<ReservationRow | null>(null);
   const [messagesRow, setMessagesRow] = useState<ReservationRow | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const grouped = date === todayISO();
+  const dataTick = useDataVersion(selected !== null || messagesRow !== null || newOpen);
+  const { data, loading, error } = useApi(
+    () => (grouped ? fetchReservationsRange(HISTORY_FROM, FUTURE_TO) : fetchReservations(date)),
+    [date, refreshToken, dataTick]
+  );
   const rows = data ?? [];
   const buckets = grouped ? bucketReservations(rows, todayISO()) : null;
 

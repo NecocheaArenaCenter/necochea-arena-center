@@ -60,6 +60,7 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | Ruta | Contenido |
 |---|---|
 | `/api/health` | Estado, ruta de la base, WAL/busy_timeout, conteos y migraciones |
+| `/api/data-version` | Firma opaca para auto-refresh (`Cache-Control: no-store`): combina `PRAGMA data_version` con conteos y `MAX(created_at)` de `reservations`, `reservation_events`, `reservation_slots`, `profiles` y `welcome_tokens` |
 | `/api/overview?date=YYYY-MM-DD` | KPIs del día, reservas, estado de PCs y próximas 5 |
 | `/api/reservations?date=YYYY-MM-DD` | Reservas de la fecha con organizador, jugadores y boxes |
 | `/api/boxes?date=YYYY-MM-DD` | 12 boxes (A1-A6, B1-B6) con estado libre/ocupada/mantenimiento |
@@ -72,6 +73,21 @@ Corre `tsc --noEmit` y `vite build` (salida en `dist/`, ignorada por Git). No se
 | `/api/content?includeDemo=1` | Catálogo + tarifas + top 5 favoritos + settings + contacto |
 | `/api/closures?month=YYYY-MM` | Devengado del mes, conteos y detalle diario |
 | `/api/closures?from=YYYY-MM-DD&to=YYYY-MM-DD` | Devengado de un rango o de un día |
+
+## Auto-refresh (F35)
+
+- `GET /api/data-version` es loopback-only, JSON y `Cache-Control: no-store`. Devuelve
+  `{ "signature": "<hash>" }`; la firma cambia cuando otra conexión (el sitio Next) escribe una
+  reserva, un alta, un slot o un evento, y también cuando escribe el propio admin. Si la lectura
+  falla, el endpoint devuelve la última firma conocida o `500` si nunca la obtuvo.
+- `admin/src/useDataVersion.ts` (`useDataVersion(paused?)`) consulta el endpoint cada 3000 ms solo
+  con la pestaña visible, corta el polling mientras hay un modal o formulario abierto (`paused`),
+  vuelve a consultar al cambiar la visibilidad o cerrar el modal, ignora errores y devuelve un
+  `tick` incremental únicamente cuando la firma cambia.
+- El `tick` se suma a las dependencias de `useApi` en `Dashboard.tsx` (KPIs, bienvenidas
+  pendientes, próximas reservas, analítica), `Reservations.tsx` (lista de reservas) y `Users.tsx`
+  (perfiles); `App.tsx` lo usa para el conteo de reservas del sidebar. Las recargas locales tras
+  una escritura del admin y los modales abiertos se conservan sin cambios.
 
 ## Endpoints POST (escrituras locales)
 

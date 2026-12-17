@@ -3610,6 +3610,38 @@ function addReservationPlayer(id, body) {
   return updated;
 }
 
+// F35: opaque signature for the admin auto-refresh poll. PRAGMA data_version
+// changes when another connection (the Next.js site) commits, while the counts
+// and MAX(created_at) cover writes made through this same connection too.
+let lastDataVersionSignature = null;
+
+function dataVersion() {
+  const pragma = one("PRAGMA data_version");
+  const row = one(
+    `SELECT
+       (SELECT COUNT(*) FROM reservations) AS reservations,
+       (SELECT COUNT(*) FROM reservation_events) AS reservation_events,
+       (SELECT COUNT(*) FROM reservation_slots) AS reservation_slots,
+       (SELECT COUNT(*) FROM profiles) AS profiles,
+       (SELECT COUNT(*) FROM welcome_tokens) AS welcome_tokens,
+       (SELECT COALESCE(MAX(created_at), '') FROM reservation_events) AS last_event_at,
+       (SELECT COALESCE(MAX(created_at), '') FROM profiles) AS last_profile_at,
+       (SELECT COALESCE(MAX(created_at), '') FROM welcome_tokens) AS last_welcome_at`
+  );
+  const raw = [
+    pragma && pragma.data_version !== undefined ? pragma.data_version : 0,
+    row && row.reservations !== undefined ? row.reservations : 0,
+    row && row.reservation_events !== undefined ? row.reservation_events : 0,
+    row && row.reservation_slots !== undefined ? row.reservation_slots : 0,
+    row && row.profiles !== undefined ? row.profiles : 0,
+    row && row.welcome_tokens !== undefined ? row.welcome_tokens : 0,
+    row && row.last_event_at !== undefined ? row.last_event_at : "",
+    row && row.last_profile_at !== undefined ? row.last_profile_at : "",
+    row && row.last_welcome_at !== undefined ? row.last_welcome_at : "",
+  ].join("|");
+  return createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
 function sendJson(response, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload, null, 2);
   response.writeHead(statusCode, {
@@ -3662,6 +3694,24 @@ function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
 }
 
 function handleGet(url, response) {
+  if (url.pathname === "/api/data-version") {
+    try {
+      const signature = dataVersion();
+      lastDataVersionSignature = signature;
+      sendJson(response, 200, { signature });
+    } catch (error) {
+      console.error("data-version error:", errorMessage(error));
+      if (lastDataVersionSignature !== null) {
+        sendJson(response, 200, { signature: lastDataVersionSignature, stale: true });
+      } else {
+        sendJson(response, 500, {
+          error: "No se pudo leer la versión de datos.",
+          code: "data_version_failed",
+        });
+      }
+    }
+    return;
+  }
   if (url.pathname === "/api/agents") {
     sendJson(response, 200, agentService.listAgents(new Date()));
     return;
@@ -4430,6 +4480,7 @@ export {
   reservationRowsRange,
   gamesAnalytics,
   updateReservationGamesRecord,
+  dataVersion,
   closeAdminDb,
   HttpError,
   AgentError,

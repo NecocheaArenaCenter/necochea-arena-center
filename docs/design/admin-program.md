@@ -1536,3 +1536,29 @@ panel.
   `400` inválido/vacío, `404`, `409` demo, admin permitido, `phone_verified_at` intacto en
   verificados y pendientes, duplicados permitidos, forma de la respuesta, filas de bienvenida
   pendiente y verificaciones estáticas de ruta, API y UI.
+
+## Anexo F35 - Auto-refresh del admin y favicon del sitio
+
+**Admin local.** `GET /api/data-version` (loopback-only, JSON, `Cache-Control: no-store`) devuelve
+una firma opaca `{ signature }` que combina `PRAGMA data_version` (cambia cuando otra conexión,
+como el sitio Next, confirma una escritura) con conteos y `MAX(created_at)` de `reservations`,
+`reservation_events`, `reservation_slots`, `profiles` y `welcome_tokens` (cubre también las
+escrituras del propio admin). Ante un error devuelve la última firma conocida o `500`. El hook
+`admin/src/useDataVersion.ts` hace polling cada 3000 ms solo con la pestaña visible, pausa cuando
+hay un modal/formulario abierto, consulta al cambiar la visibilidad y devuelve un `tick` solo si
+la firma cambió. El `tick` se suma a las dependencias de `useApi` en Dashboard (KPIs, bienvenidas
+pendientes, próximas reservas y analítica), Reservas (lista) y Usuarios (lista), y en `App.tsx`
+para el conteo del sidebar. Los modales abiertos no se cierran ni se resetean porque el polling
+se pausa mientras están abiertos y se mantiene la recarga local existente.
+
+**Favicon del sitio público.** Se usa `public/images/favicon.png` (512x512, imagen del dueño) como
+fuente. Se agregaron `app/icon.png` (512x512) y `app/apple-icon.png` (180x180) y se reemplazó el
+`app/favicon.ico` por defecto de Next.js por un ICO multi-tamaño válido (16/32/48) generado desde
+el PNG. `app/layout.tsx` no necesita `metadata.icons`: las convenciones de archivo de App Router
+publican `/icon.png`, `/apple-icon.png` y `/favicon.ico`. No se toca Cloudflare, HSTS, la base ni
+el acceso al admin.
+
+- **Pruebas.** `tests/admin.f35.test.ts` cubre el cambio de firma tras escrituras externas
+  (perfil, token de bienvenida, reserva, slot y evento), el endpoint HTTP con `no-store`, el
+  cableado estático del hook y las pantallas (incluidas las pausas por modal), y la validez/tamaños
+  de los archivos de favicon.

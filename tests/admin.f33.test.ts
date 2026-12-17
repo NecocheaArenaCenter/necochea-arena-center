@@ -32,7 +32,7 @@ describe("F33 named WhatsApp tab helper", () => {
     expect(WHATSAPP_WINDOW_NAME).toBe("nac-whatsapp");
     expect(WHATSAPP_URL_PREFIX).toBe("https://web.whatsapp.com/send?phone=");
 
-    const open = vi.fn(() => null);
+    const open = vi.fn<(...args: unknown[]) => null>(() => null);
     (globalThis as { window?: unknown }).window = { open };
 
     openWhatsApp("https://web.whatsapp.com/send?phone=5492262123456&text=hola");
@@ -188,8 +188,10 @@ describe("F33 contact vCard", () => {
       expect(anchor.href).toBe("blob:f33-test");
       expect(anchor.download).toBe("contacto-ana.vcf");
       expect(anchor.click).toHaveBeenCalledTimes(1);
-      expect(blob?.type).toBe("text/vcard;charset=utf-8");
-      expect(await blob?.text()).toContain("TEL;TYPE=CELL;TYPE=VOICE:+5492262123456");
+      expect(blob).not.toBeNull();
+      const captured = blob as unknown as Blob;
+      expect(captured.type).toBe("text/vcard;charset=utf-8");
+      expect(await captured.text()).toContain("TEL;TYPE=CELL;TYPE=VOICE:+5492262123456");
       vi.runAllTimers();
 
       expect(downloadContact({ fullName: "Ana", username: "ana", phone: "" })).toBe(false);

@@ -16,6 +16,7 @@ import { StatusBadge } from "../components/StatusBadge";
 import { WelcomePendingModal } from "../components/WelcomePendingModal";
 import { longDate, shortDate } from "../format";
 import { useApi } from "../useApi";
+import { useDataVersion } from "../useDataVersion";
 import type { ReservationRow, ReservationStatus } from "../types";
 
 type StatusAction = { value: ReservationStatus; label: string };
@@ -104,9 +105,10 @@ export function Dashboard({ date }: { date: string }) {
   const [refreshToken, setRefreshToken] = useState(0);
   const [detailBox, setDetailBox] = useState<string | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
-  const { data, loading, error } = useApi(() => fetchOverview(date), [date, refreshToken]);
-  const pending = useApi(fetchPendingWelcomes, [refreshToken]);
-  const gamesAnalytics = useApi(() => fetchGamesAnalytics(30), [refreshToken]);
+  const dataTick = useDataVersion(detailBox !== null || welcomeOpen);
+  const { data, loading, error } = useApi(() => fetchOverview(date), [date, refreshToken, dataTick]);
+  const pending = useApi(fetchPendingWelcomes, [refreshToken, dataTick]);
+  const gamesAnalytics = useApi(() => fetchGamesAnalytics(30), [refreshToken, dataTick]);
 
   function refresh() {
     setRefreshToken((token) => token + 1);

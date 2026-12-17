@@ -9,6 +9,7 @@ import { Reservations } from "./screens/Reservations";
 import { Users } from "./screens/Users";
 import { longDate, todayISO } from "./format";
 import { useApi } from "./useApi";
+import { useDataVersion } from "./useDataVersion";
 import type { Screen } from "./types";
 import { useState } from "react";
 
@@ -109,7 +110,8 @@ function NavIcon({ name }: { name: string }) {
 export function App() {
   const [screen, setScreen] = useState<Screen>("dashboard");
   const [date, setDate] = useState<string>(todayISO());
-  const health = useApi(fetchHealth, []);
+  const healthTick = useDataVersion();
+  const health = useApi(fetchHealth, [healthTick]);
   const meta = TITLES[screen];
   const subtitle =
     screen === "reservations"

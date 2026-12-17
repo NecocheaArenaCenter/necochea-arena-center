@@ -99,6 +99,11 @@ function post<T>(url: string, body: unknown): Promise<T> {
   return request<T>(url, { method: "POST", body: JSON.stringify(body) });
 }
 
+export interface DataVersionPayload {
+  signature: string;
+  stale?: boolean;
+}
+export const fetchDataVersion = () => get<DataVersionPayload>("/api/data-version");
 export const fetchHealth = () => get<HealthPayload>("/api/health");
 export const fetchOverview = (date: string) => get<Overview>(`/api/overview?date=${date}`);
 export const fetchReservations = (date: string) =>

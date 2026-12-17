@@ -163,6 +163,19 @@ export function Users() {
           onClose={() => setDetail(null)}
           onReset={openReset}
           onRecover={openRecover}
+          onPhoneUpdated={(result) => {
+            setDetail((current) =>
+              current && current.id === result.id
+                ? {
+                    ...current,
+                    phone: result.phone,
+                    phone_display: result.phone_display,
+                    phone_verified_at: result.phone_verified_at,
+                  }
+                : current
+            );
+            setReloadKey((value) => value + 1);
+          }}
         />
       ) : null}
 

@@ -1214,6 +1214,62 @@ function deleteUserRecord(id) {
   }
 }
 
+// F34 admin edit-phone: only profiles.phone changes. phone_verified_at is
+// intentionally left untouched (pending stays pending, verified stays
+// verified), there is no unique phone constraint, and no message is sent.
+function validateUpdateUserPhoneBody(body) {
+  plainBody(body);
+  const fields = {};
+  const phoneArea = typeof body.phone_area === "string" ? body.phone_area.trim() : "";
+  const phoneNumber = typeof body.phone_number === "string" ? body.phone_number.trim() : "";
+  let phone = null;
+  if (phoneArea !== "" || phoneNumber !== "") {
+    const normalized = normalizePhoneParts(phoneArea, phoneNumber);
+    if (!normalized) {
+      fields.phone = "Ingresá código de área y número sin 15 (ej. 2262 y 217319).";
+    } else {
+      phone = normalized;
+    }
+  } else {
+    const raw = typeof body.phone === "string" ? body.phone.trim() : "";
+    const normalized = raw === "" || raw.length > 40 ? null : normalizePhone(raw);
+    // Only canonical AR mobiles: 549 + 10-digit national number.
+    if (!normalized || normalized.length !== 13) {
+      fields.phone = "Ingresá un teléfono válido (ej. +54 9 2262 217319).";
+    } else {
+      phone = "+" + normalized;
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return { phone };
+}
+
+function updateUserPhoneRecord(id, body) {
+  const input = validateUpdateUserPhoneBody(body);
+  try {
+    return withWriteTransaction(() => {
+      const profile = one(
+        "SELECT id, username, is_demo, phone_verified_at FROM profiles WHERE id = ?",
+        id
+      );
+      if (!profile) fail(404, "No existe el usuario.");
+      if (Number(profile.is_demo) === 1) {
+        fail(409, "No se puede editar el teléfono de un perfil demo.");
+      }
+      run("UPDATE profiles SET phone = ? WHERE id = ?", input.phone, id);
+      return {
+        id: profile.id,
+        username: profile.username,
+        phone: input.phone,
+        phone_display: formatPhoneDisplay(input.phone),
+        phone_verified_at: profile.phone_verified_at,
+      };
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -3841,6 +3897,12 @@ async function handlePost(request, url, response) {
     return;
   }
 
+  const userPhoneMatch = /^\/api\/users\/([^/]+)\/phone$/.exec(pathname);
+  if (userPhoneMatch) {
+    sendJson(response, 200, updateUserPhoneRecord(routeId(userPhoneMatch[1]), body));
+    return;
+  }
+
   const resetPasswordMatch = /^\/api\/users\/([^/]+)\/reset-password$/.exec(pathname);
   if (resetPasswordMatch) {
     sendJson(response, 200, resetUserPasswordRecord(routeId(resetPasswordMatch[1])));
@@ -4358,6 +4420,7 @@ export {
   sendWelcomeRecord,
   resetUserPasswordRecord,
   deleteUserRecord,
+  updateUserPhoneRecord,
   validateCreateUserBody,
   validateSettingsBody,
   validateCreateBody,

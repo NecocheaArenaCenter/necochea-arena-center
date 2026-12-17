@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 status: active
 description: Diseño del programa de administración de NAC (F2): opciones de arquitectura, outbox, API, correo y módulos.
 tags: [design, admin, api, outbox, correo, f2]
-version: 1.6
+version: 1.7
 doc_language: spanish
 ---
 
@@ -110,6 +110,15 @@ corre dentro de `withWriteTransaction` (`BEGIN IMMEDIATE`) con `PRAGMA foreign_k
   registrarse de nuevo con el flujo existente de alta.
 - `reservation_events.actor_profile_id` y `expenses.created_by` no tienen FK: los ids históricos
   se dejan intactos y no bloquean el borrado.
+
+**Editar teléfono (F34).** La fila Teléfono del bloque Datos del detalle agrega **Editar teléfono**:
+abre un formulario inline con **Código de área** y **Número (sin 15)** (precargados desde
+`profiles.phone`), botones **Guardar** / **Cancelar**, error inline desde `fields.phone` y mensaje
+**Teléfono actualizado.** al guardar. Solo existe en el detalle (no en las filas de la lista).
+`POST /api/users/:id/phone` acepta `{ phone_area, phone_number }` (o `{ phone }`) y normaliza a
+`+549...`; responde `{ id, username, phone, phone_display, phone_verified_at }`; la UI actualiza el
+detalle y recarga la lista para que vCard, copiar número y WhatsApp usen el teléfono nuevo. Es
+admin-only y de loopback, igual que el resto del panel.
 
 ## 2. Opciones de arquitectura
 
@@ -1495,3 +1504,35 @@ como contacto vCard. No toca el sitio público, la base ni Cloudflare.
 - **Pruebas.** `tests/admin.f33.test.ts` cubre el helper de pestaña nombrada (sin `_blank`),
   objetivos en los modales, la cola de envío sin timers, `FN`/`TEL`/CRLF/escape y teléfono
   faltante del vCard, la descarga del Blob y la presencia de los botones en ambos modales.
+
+## Anexo F34 - Edición administrativa de teléfono
+
+**Alcance implementado en el admin local.** `POST /api/users/:id/phone` permite corregir el
+teléfono de un perfil desde el detalle de Usuarios, sin tocar el sitio público, la base de
+producción ni Cloudflare. La operación es solo loopback + JSON como el resto de las escrituras del
+panel.
+
+- **Entrada y normalización.** Acepta `{ phone_area, phone_number }` (forma preferida, p. ej.
+  `2262` + `217319`) y, si faltan ambos, `{ phone }` completo (`+54 9 ...`, local `0<área>15<número>`
+  o nacional). Usa `lib/messages/phone.mjs` (`normalizePhoneParts` / `normalizePhone`) y guarda el
+  canónico `+549<área><número>` de 10 dígitos nacionales. Un valor inválido o vacío responde `400`
+  con `fields.phone` y un mensaje en español.
+- **Reglas de perfil.** `404` si el perfil no existe; `409` para perfiles demo (`is_demo = 1`);
+  los perfiles `admin` se pueden editar; no hay restricción de teléfono duplicado (no existe índice
+  único, no se responde `409`).
+- **Escritura mínima.** La transacción `BEGIN IMMEDIATE` (`withWriteTransaction`) actualiza solo
+  `profiles.phone`. No cambia `phone_verified_at`: un teléfono pendiente sigue pendiente y uno
+  verificado sigue verificado. No hay cambio de esquema ni envío automático de mensajes; la
+  bienvenida pendiente, el vCard y los links de WhatsApp derivan del `profile.phone` actualizado.
+- **Respuesta compacta.** `200` con `{ id, username, phone, phone_display, phone_verified_at }`.
+- **UI (`UserDetailModal`).** En el bloque Datos, la fila Teléfono agrega **Editar teléfono**, que
+  abre campos inline **Código de área** y **Número (sin 15)** con etiquetas accesibles,
+  **Guardar** / **Cancelar**, error inline (mensaje de `fields.phone`) y éxito **Teléfono
+  actualizado.** Mientras guarda, los controles se deshabilitan. Al guardar se refresca el detalle
+  y la lista de Usuarios para que **Descargar contacto**, **Copiar número** y los links de WhatsApp
+  usen el teléfono nuevo. No se agrega edición inline en la lista; se mantienen las acciones F33 y
+  el borrado F30.
+- **Pruebas.** `tests/admin.f34.test.ts` cubre normalización de área+número y formatos completos,
+  `400` inválido/vacío, `404`, `409` demo, admin permitido, `phone_verified_at` intacto en
+  verificados y pendientes, duplicados permitidos, forma de la respuesta, filas de bienvenida
+  pendiente y verificaciones estáticas de ruta, API y UI.

@@ -303,6 +303,20 @@ export interface DeleteUserResult {
   };
 }
 
+export interface UpdateUserPhoneInput {
+  phone_area?: string;
+  phone_number?: string;
+  phone?: string;
+}
+
+export interface UpdateUserPhoneResult {
+  id: string;
+  username: string;
+  phone: string;
+  phone_display: string;
+  phone_verified_at: string | null;
+}
+
 export interface WelcomePendingRow {
   profile_id: string;
   username: string;

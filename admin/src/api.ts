@@ -37,6 +37,8 @@ import type {
   SettingsInput,
   SiteContactRow,
   SiteSettings,
+  UpdateUserPhoneInput,
+  UpdateUserPhoneResult,
   WelcomePendingRow,
   WelcomeSendResult,
 } from "./types";
@@ -223,6 +225,9 @@ export const createUser = (payload: CreateUserInput) =>
 
 export const deleteUser = (id: string) =>
   post<DeleteUserResult>(`/api/users/${encodeURIComponent(id)}/delete`, {});
+
+export const updateUserPhone = (id: string, payload: UpdateUserPhoneInput) =>
+  post<UpdateUserPhoneResult>(`/api/users/${encodeURIComponent(id)}/phone`, payload);
 
 export const resetUserPassword = (id: string) =>
   post<ResetPasswordResult>(`/api/users/${encodeURIComponent(id)}/reset-password`, {});

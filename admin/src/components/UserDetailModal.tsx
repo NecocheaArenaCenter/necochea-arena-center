@@ -1,8 +1,45 @@
 import { useState } from "react";
+import { ApiError, updateUserPhone } from "../api";
 import { downloadContact, normalizeContactPhone } from "../contact";
 import { shortDate } from "../format";
-import type { Profile } from "../types";
+import type { Profile, UpdateUserPhoneResult } from "../types";
 import { Modal } from "./Modal";
+
+// Mirrors lib/messages/phone.mjs splitStoredPhone for prefilling the edit form.
+const AREA_CODES_4 = new Set([
+  "2261", "2262", "2264", "2265", "2266", "2267", "2268",
+  "2202", "2203", "2221", "2224", "2225", "2226", "2227", "2228",
+  "2231", "2232", "2233", "2234", "2235", "2236",
+]);
+
+const AREA_CODES_3 = new Set([
+  "220", "221", "223", "230", "236", "237", "249",
+  "260", "261", "263", "264", "266", "280", "291", "292", "294", "297", "298", "299",
+  "341", "342", "343", "345", "348", "349", "351", "353", "358",
+  "362", "364", "370", "371", "372", "376", "379", "380", "381", "383", "385", "387", "388", "389",
+]);
+
+function splitStoredPhone(value: string | null | undefined): { area: string; number: string } | null {
+  if (!value) return null;
+  let digits = String(value).replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.startsWith("54")) {
+    digits = digits.slice(2);
+    if (digits.startsWith("9")) digits = digits.slice(1);
+  } else if (digits.startsWith("0")) {
+    const local = /^(\d{2,4})15(\d{6,8})$/.exec(digits.slice(1));
+    digits = local ? local[1] + local[2] : digits.slice(1);
+  } else if (digits.startsWith("9") && digits.length === 11) {
+    digits = digits.slice(1);
+  }
+  if (digits.length !== 10) return null;
+  const area4 = digits.slice(0, 4);
+  if (AREA_CODES_4.has(area4)) return { area: area4, number: digits.slice(4) };
+  const area3 = digits.slice(0, 3);
+  if (AREA_CODES_3.has(area3)) return { area: area3, number: digits.slice(3) };
+  if (digits.startsWith("11")) return { area: "11", number: digits.slice(2) };
+  return { area: area3, number: digits.slice(3) };
+}
 
 function countLabel(count: number): string {
   return count === 1 ? "1 reserva" : count + " reservas";
@@ -13,15 +50,60 @@ export function UserDetailModal({
   onClose,
   onReset,
   onRecover,
+  onPhoneUpdated,
 }: {
   profile: Profile;
   onClose: () => void;
   onReset: (profile: Profile) => void;
   onRecover: (profile: Profile) => void;
+  onPhoneUpdated: (result: UpdateUserPhoneResult) => void;
 }) {
   const [copiedPhone, setCopiedPhone] = useState(false);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [phoneArea, setPhoneArea] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [savingPhone, setSavingPhone] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [phoneSaved, setPhoneSaved] = useState(false);
   const played = profile.games_played ?? [];
   const contactPhone = normalizeContactPhone(profile.phone);
+
+  function startEditPhone() {
+    const parts = splitStoredPhone(profile.phone);
+    setPhoneArea(parts?.area ?? "");
+    setPhoneNumber(parts?.number ?? "");
+    setPhoneError(null);
+    setPhoneSaved(false);
+    setEditingPhone(true);
+  }
+
+  function cancelEditPhone() {
+    setEditingPhone(false);
+    setPhoneError(null);
+  }
+
+  async function savePhone(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSavingPhone(true);
+    setPhoneError(null);
+    try {
+      const result = await updateUserPhone(profile.id, {
+        phone_area: phoneArea.trim(),
+        phone_number: phoneNumber.trim(),
+      });
+      onPhoneUpdated(result);
+      setEditingPhone(false);
+      setPhoneSaved(true);
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        setPhoneError(caught.fields?.phone ?? caught.message);
+      } else {
+        setPhoneError(caught instanceof Error ? caught.message : String(caught));
+      }
+    } finally {
+      setSavingPhone(false);
+    }
+  }
 
   async function copyPhone() {
     if (!contactPhone) return;
@@ -71,7 +153,90 @@ export function UserDetailModal({
             </div>
             <div className="user-detail__row">
               <dt>Teléfono</dt>
-              <dd>{profile.phone_display || "-"}</dd>
+              <dd>
+                <div className="user-detail__phone">
+                  <span>{profile.phone_display || "-"}</span>
+                  <button
+                    type="button"
+                    className="button button--ghost button--sm"
+                    onClick={startEditPhone}
+                    disabled={editingPhone || savingPhone}
+                  >
+                    Editar teléfono
+                  </button>
+                </div>
+                {editingPhone ? (
+                  <form className="user-detail__phone-form" onSubmit={savePhone}>
+                    <div className="form-grid">
+                      <div className="form-field">
+                        <label className="form-field__label" htmlFor="user-phone-area">
+                          Código de área
+                        </label>
+                        <input
+                          id="user-phone-area"
+                          value={phoneArea}
+                          maxLength={4}
+                          required
+                          placeholder="2262"
+                          inputMode="numeric"
+                          autoComplete="tel-area-code"
+                          disabled={savingPhone}
+                          onChange={(event) => {
+                            setPhoneArea(event.target.value);
+                            setPhoneError(null);
+                          }}
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label className="form-field__label" htmlFor="user-phone-number">
+                          Número (sin 15)
+                        </label>
+                        <input
+                          id="user-phone-number"
+                          value={phoneNumber}
+                          maxLength={8}
+                          required
+                          placeholder="217319"
+                          inputMode="numeric"
+                          autoComplete="tel-national"
+                          disabled={savingPhone}
+                          onChange={(event) => {
+                            setPhoneNumber(event.target.value);
+                            setPhoneError(null);
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {phoneError ? (
+                      <p className="field-error" role="alert">
+                        {phoneError}
+                      </p>
+                    ) : null}
+                    <div className="user-detail__actions">
+                      <button
+                        type="submit"
+                        className="button button--primary button--sm"
+                        disabled={savingPhone}
+                      >
+                        {savingPhone ? "Guardando..." : "Guardar"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button--ghost button--sm"
+                        onClick={cancelEditPhone}
+                        disabled={savingPhone}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {phoneSaved ? (
+                  <p className="form-hint" role="status">
+                    Teléfono actualizado.
+                  </p>
+                ) : null}
+              </dd>
             </div>
             <div className="user-detail__row">
               <dt>Alta</dt>

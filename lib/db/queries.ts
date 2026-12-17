@@ -161,7 +161,7 @@ export async function getCalendarData(
     reservationResult, reservationPlayerResult, reservationBoxResult, pricingResult, gameResult,
     settingsResult] =
     await Promise.all([
-      database.execute("SELECT id, username, full_name, is_demo FROM profiles ORDER BY username"),
+      database.execute("SELECT id, username, is_demo FROM profiles ORDER BY username"),
       database.execute("SELECT id, side, number FROM pc_boxes ORDER BY side, number"),
       database.execute(
         canViewPastDays
@@ -186,11 +186,10 @@ export async function getCalendarData(
       ),
     ]);
 
-  type CalendarProfile = { id: string; username: string; fullName: string; isDemo: boolean };
+  type CalendarProfile = { id: string; username: string; isDemo: boolean };
   const allProfiles: CalendarProfile[] = profileResult.rows.map((row) => ({
     id: stringValue(row.id, "id"),
     username: stringValue(row.username, "username"),
-    fullName: stringValue(row.full_name, "full_name"),
     isDemo: numberValue(row.is_demo, "is_demo") === 1,
   }));
 
@@ -292,7 +291,6 @@ export async function getCalendarData(
         .map((profile) => ({
           id: profile.id,
           username: profile.username,
-          fullName: profile.fullName,
           isDemo: profile.isDemo,
         }))
     : [];
@@ -710,6 +708,52 @@ export async function getGamesByIds(ids: readonly string[]): Promise<Game[]> {
     .filter((game): game is Game => game !== undefined);
 }
 
+export type UserPlayedGame = {
+  id: string;
+  title: string;
+  count: number;
+  lastPlayed: string;
+  isActive: boolean;
+};
+
+/**
+ * Games played by a profile, derived from non-cancelled reservations where the
+ * profile is the organizer or a registered player, joined to reservation_games.
+ * Archived games stay in the history with their title.
+ */
+export async function getUserPlayedGames(profileId: string): Promise<UserPlayedGame[]> {
+  const database = getDatabase();
+  const result = await database.execute({
+    sql: `WITH participant AS (
+            SELECT r.id AS reservation_id, r.organizer_profile_id AS profile_id, r.date AS date
+              FROM reservations r
+             WHERE r.status <> 'cancelled' AND r.organizer_profile_id = ?
+            UNION
+            SELECT rp.reservation_id, rp.profile_id, r.date
+              FROM reservation_players rp
+              JOIN reservations r ON r.id = rp.reservation_id
+             WHERE r.status <> 'cancelled' AND rp.profile_id = ?
+          )
+          SELECT rg.game_id, COALESCE(g.title, rg.game_id) AS title,
+                 COALESCE(g.is_active, 0) AS is_active,
+                 COUNT(DISTINCT pa.reservation_id) AS count, MAX(pa.date) AS last_played
+            FROM participant pa
+            JOIN reservation_games rg ON rg.reservation_id = pa.reservation_id
+            LEFT JOIN games g ON g.id = rg.game_id
+           GROUP BY rg.game_id
+           ORDER BY count DESC, last_played DESC, title COLLATE NOCASE`,
+    args: [profileId, profileId],
+  });
+
+  return result.rows.map((row) => ({
+    id: stringValue(row.game_id, "game_id"),
+    title: stringValue(row.title, "title"),
+    count: numberValue(row.count, "count"),
+    lastPlayed: stringValue(row.last_played, "last_played"),
+    isActive: numberValue(row.is_active, "is_active") === 1,
+  }));
+}
+
 export type UserAreaData = {
   address: string;
   pendingEmail: string | null;
@@ -718,18 +762,29 @@ export type UserAreaData = {
   platforms: Platform[];
   favoriteCounts: Record<string, number>;
   reservations: UserReservation[];
+  playedGames: UserPlayedGame[];
 };
 
 export async function getUserAreaData(profileId: string): Promise<UserAreaData> {
-  const [extras, favorites, platforms, favoriteCounts, reservations] = await Promise.all([
-    getAccountExtras(profileId),
-    getUserFavorites(profileId),
-    getPlatforms(),
-    getFavoriteCounts(),
-    getUserReservations(profileId),
-  ]);
+  const [extras, favorites, platforms, favoriteCounts, reservations, playedGames] =
+    await Promise.all([
+      getAccountExtras(profileId),
+      getUserFavorites(profileId),
+      getPlatforms(),
+      getFavoriteCounts(),
+      getUserReservations(profileId),
+      getUserPlayedGames(profileId),
+    ]);
   const favoriteGames = await getGamesByIds(favorites.map((favorite) => favorite.id));
-  return { ...extras, favorites, favoriteGames, platforms, favoriteCounts, reservations };
+  return {
+    ...extras,
+    favorites,
+    favoriteGames,
+    platforms,
+    favoriteCounts,
+    reservations,
+    playedGames,
+  };
 }
 
 export type SiteContact = {

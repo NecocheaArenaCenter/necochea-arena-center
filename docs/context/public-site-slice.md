@@ -3,7 +3,7 @@ last_updated: 2026-12-17
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.5
+version: 1.6
 ---
 
 # Public Site — Slice Generalities
@@ -30,6 +30,8 @@ visualmente al sitio, pero su lógica vive en el slice de cuentas.
   base de datos.
 - `app/pricing-cards.tsx` — tarjetas de precio como botones cliente que seleccionan el tamaño de
   equipo, sincronizan la URL y desplazan a `#calendario`.
+- `lib/booking/teammate-options.ts` — filtro del autocompletado de invitados por nick
+  (insensible a mayúsculas), sin nombres completos.
 - `app/booking-team-selection.ts` — store de módulo para la selección de equipo entre las tarjetas
   de precio y el calendario, con acotado 1–6 y armado de la URL `?team=N#calendario`.
 - `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
@@ -122,6 +124,13 @@ historial. Un enlace directo `?team=N` sigue inicializando la cantidad inicial v
   recarga ni enlaces de ancla con query: llaman a `requestTeamSelection`, desplazan a `#calendario`
   y sincronizan la URL a `?team=N#calendario` con `history.replaceState` (preservando `cuenta` y
   `reset`). El tamaño de equipo inicial o deep-linkeado permanece acotado a 1–6 jugadores.
+- El autocompletado público «Invitá a tu equipo» muestra solo `@username` por opción, sin
+  nombre completo ni distintivo demo; la búsqueda filtra únicamente por username (insensible a
+  mayúsculas) y excluye al organizador y a los integrantes ya elegidos. El admin conserva su
+  autocompletado con nombres completos para el operador.
+- El perfil de cuenta muestra «Juegos jugados» derivado de las reservas no canceladas donde el
+  usuario es organizador o `reservation_players.profile_id`, unido a `reservation_games`; incluye
+  juegos archivados con su título, cuenta y última fecha, y solo se muestra en el perfil propio.
 - No incluir contraseñas ni secretos en módulos importados por una ruta pública.
 
 ## Dependencies

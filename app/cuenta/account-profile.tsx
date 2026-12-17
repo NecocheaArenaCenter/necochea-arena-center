@@ -5,7 +5,7 @@ import { useState } from "react";
 import ProfileForm from "@/app/cuenta/profile-form";
 import ChangePasswordForm from "@/app/cuenta/change-password-form";
 import FavoritesCarousel from "@/app/cuenta/favorites-carousel";
-import type { UserFavorite } from "@/lib/db/queries";
+import type { UserFavorite, UserPlayedGame } from "@/lib/db/queries";
 import { formatPhoneDisplay } from "@/lib/messages/phone.mjs";
 import type { Game, Platform } from "@/lib/mock-db/types";
 
@@ -23,10 +23,22 @@ type AccountProfileProps = {
   favoriteGames: Game[];
   platforms: Platform[];
   favoriteCounts: Record<string, number>;
+  playedGames: UserPlayedGame[];
   notice?: string;
   onOpenReservations?: () => void;
   onClose?: () => void;
 };
+
+function formatPlayedDate(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return date;
+  return new Intl.DateTimeFormat("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day, 12)));
+}
 
 export default function AccountProfile({
   profile,
@@ -35,6 +47,7 @@ export default function AccountProfile({
   favoriteGames,
   platforms,
   favoriteCounts,
+  playedGames,
   notice,
   onOpenReservations,
   onClose,
@@ -155,6 +168,27 @@ export default function AccountProfile({
         />
       </section>
 
+      <section className="account-games-played" aria-labelledby="account-games-played-title">
+        <h2 id="account-games-played-title">Juegos jugados</h2>
+        {playedGames.length === 0 ? (
+          <p className="games-played-empty">
+            Todavía no registraste juegos jugados en tus reservas.
+          </p>
+        ) : (
+          <ul className="games-played-list">
+            {playedGames.map((game) => (
+              <li className="games-played-item" key={game.id}>
+                <span className="games-played-item__title">{game.title}</span>
+                <span className="games-played-item__meta">
+                  {game.count} {game.count === 1 ? "vez" : "veces"} · Último:{" "}
+                  {formatPlayedDate(game.lastPlayed)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <div className="account-next">
         <span className="account-label">
           {profile.role === "admin" ? "PANEL ADMINISTRATIVO" : "PRÓXIMAMENTE"}
@@ -162,7 +196,7 @@ export default function AccountProfile({
         <p>
           {profile.role === "admin"
             ? "El acceso de administrador ya está reconocido. Las herramientas de gestión se incorporarán en la siguiente etapa."
-            : "Tus juegos favoritos ya se guardan desde la sección Juegos. En una próxima etapa vas a poder consultar tu historial de horas jugadas."}
+            : "Tus juegos favoritos ya se guardan desde la sección Juegos y tus juegos jugados se arman con tus reservas."}
         </p>
         <div className="account-actions">
           {reservationsAction}

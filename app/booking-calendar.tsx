@@ -25,6 +25,7 @@ import type {
 } from "@/lib/mock-db";
 import { allocateBoxes } from "@/lib/reservations/allocation.mjs";
 import { clampTeamSize } from "@/lib/booking/team-size";
+import { filterTeammateOptions } from "@/lib/booking/teammate-options";
 import {
   clearLatestTeamSelection,
   consumeLatestTeamSelection,
@@ -40,7 +41,6 @@ type Viewer = {
 type PlayerOption = {
   id: string;
   username: string;
-  fullName?: string;
 };
 
 type BookingCalendarProps = {
@@ -223,25 +223,10 @@ function TeammateAutocomplete({
     return () => document.removeEventListener("mousedown", handlePointerDown);
   }, [open]);
 
-  const excludeSet = useMemo(
-    () => new Set(exclude.map((name) => name.toLowerCase())),
-    [exclude]
+  const matches = useMemo(
+    () => filterTeammateOptions(options, debouncedQuery, exclude),
+    [options, debouncedQuery, exclude]
   );
-
-  const matches = useMemo(() => {
-    const needle = debouncedQuery.trim().toLowerCase();
-    return options
-      .filter((option) => {
-        const username = option.username.toLowerCase();
-        if (excludeSet.has(username)) return false;
-        if (!needle) return true;
-        return (
-          username.includes(needle) ||
-          (option.fullName ?? "").toLowerCase().includes(needle)
-        );
-      })
-      .slice(0, 8);
-  }, [options, debouncedQuery, excludeSet]);
 
   const activeIndex = matches.length === 0 ? -1 : Math.min(highlighted, matches.length - 1);
 
@@ -356,9 +341,6 @@ function TeammateAutocomplete({
                     onClick={() => commit(option)}
                   >
                     <span className="booking-autocomplete__username">@{option.username}</span>
-                    {option.fullName ? (
-                      <span className="booking-autocomplete__name">{option.fullName}</span>
-                    ) : null}
                   </button>
                 </li>
               ))

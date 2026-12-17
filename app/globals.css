@@ -2290,10 +2290,53 @@ a {
   margin-top: 15px;
 }
 
-.account-favorites > h2 {
+.account-favorites > h2,
+.account-games-played > h2 {
   margin: 0 0 12px;
   font-size: 17px;
   letter-spacing: -0.3px;
+}
+
+.account-games-played {
+  margin-top: 15px;
+}
+
+.games-played-empty {
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  color: #9da394;
+  font-size: 12px;
+}
+
+.games-played-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.games-played-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.games-played-item__title {
+  color: #f0f1eb;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.games-played-item__meta {
+  color: #9da394;
+  font-size: 11px;
 }
 
 .favorites-heading {
@@ -3786,16 +3829,6 @@ a {
   font-weight: 700;
   white-space: nowrap;
 }
-
-.booking-autocomplete__name {
-  flex: 1;
-  overflow: hidden;
-  color: #9da394;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 
 .booking-autocomplete__empty {
   padding: 8px 10px;

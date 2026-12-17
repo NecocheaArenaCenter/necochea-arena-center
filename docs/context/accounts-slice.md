@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 status: active
 description: Mapa de registro local, login, sesiones SQLite, perfiles y autorización por rol.
 tags: [slice, generality, auth, sqlite, profiles]
-version: 3.1
+version: 3.2
 ---
 
 # Accounts - Slice Generalities
@@ -31,6 +31,8 @@ Las cuentas ficticias de `lib/mock-db/` sirven para prototipos y no son credenci
   consumir el token.
 - `app/cuenta/page.tsx` - redirección al panel de cuenta sobre el Home.
 - `app/cuenta/account-panel.tsx` - panel de perfil, contraseña y reservas superpuesto al Home.
+- `app/cuenta/account-profile.tsx` - perfil con datos, favoritos y sección «Juegos jugados».
+- `lib/db/queries.ts` - `getUserPlayedGames` y `getUserAreaData` para el perfil público.
 - `app/booking-calendar-loader.tsx` - lectura del rol para determinar el acceso al historial.
 - `lib/auth/session.ts` - hash de contraseñas, confirmación y sesiones HttpOnly.
 - `lib/db/client.ts` - cliente libSQL compartido.
@@ -100,6 +102,12 @@ una sesión de una hora, deja el token en la cookie HttpOnly `nac_reset` y redir
 limpia `must_change_password`, se marca el token como usado, se revocan todas las sesiones y se
 emite una sesión completa nueva; el panel vuelve al perfil. El reset administrativo con contraseña
 temporal sigue igual.
+
+El perfil incluye «Juegos jugados»: para el usuario logueado, `getUserPlayedGames` deriva los
+juegos de las reservas no canceladas donde el perfil es organizador o figura en
+`reservation_players`, unidas a `reservation_games`. Los juegos archivados se conservan con su
+título, junto con la cantidad de veces y la última fecha jugada; si no hay reservas con juegos, se
+muestra un estado vacío. La sección solo recibe los datos del perfil de la sesión (privacidad).
 
 El perfil y las reservas viven en un panel superpuesto al Home. `/cuenta`, `/cuenta/cambiar-password`
 y `/cuenta/reservas` redirigen a `/?cuenta=perfil`, `/?cuenta=cambiar-password` o

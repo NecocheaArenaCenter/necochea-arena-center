@@ -199,6 +199,7 @@ export default function AccountPanel({
                     favoriteGames={userArea.favoriteGames}
                     platforms={userArea.platforms}
                     favoriteCounts={userArea.favoriteCounts}
+                    playedGames={userArea.playedGames}
                     onOpenReservations={() => setTab("reservas")}
                     onClose={onClose}
                   />

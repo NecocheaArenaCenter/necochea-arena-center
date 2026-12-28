@@ -69,11 +69,11 @@ function CalendarDayCell({
   const players = reservation?.players.length ?? 0;
   const statusLabel = CELL_STATUS_LABELS[cell.status];
   const label =
-    slot.start + "\u2013" + slot.end +
-    " \u00b7 PC " + box.id +
-    " \u00b7 " + statusLabel +
-    (cell.organizer ? " \u00b7 @" + cell.organizer : "") +
-    (players > 0 ? " \u00b7 " + playersText(players) : "");
+    slot.start + "–" + slot.end +
+    " · PC " + box.id +
+    " · " + statusLabel +
+    (cell.organizer ? " · @" + cell.organizer : "") +
+    (players > 0 ? " · " + playersText(players) : "");
   const className = "cal-cell cal-cell--" + cell.status;
   if (cell.status === "free") {
     return (
@@ -94,7 +94,7 @@ function CalendarDayCell({
       <span className="cal-cell__organizer">@{cell.organizer}</span>
       <span className="cal-cell__status">
         {CELL_SHORT_LABELS[cell.status]}
-        {players > 0 ? " \u00b7 " + players + " jug." : ""}
+        {players > 0 ? " · " + players + " jug." : ""}
       </span>
     </td>
   );
@@ -215,7 +215,7 @@ export function Calendar() {
         title="Calendario mensual"
         subtitle={
           monthLabel(visibleMonth) +
-          " \u00b7 actividad por d\u00eda (reservas no canceladas)"
+          " · actividad por día (reservas no canceladas)"
         }
         actions={
           <div className="cal-nav">
@@ -225,7 +225,7 @@ export function Calendar() {
               onClick={() => changeMonth(-1)}
               aria-label="Mes anterior"
             >
-              {"\u2039"} Mes anterior
+              ‹ Mes anterior
             </button>
             <button type="button" className="button button--sm" onClick={goToday}>
               Hoy
@@ -236,7 +236,7 @@ export function Calendar() {
               onClick={() => changeMonth(1)}
               aria-label="Mes siguiente"
             >
-              Mes siguiente {"\u203a"}
+              Mes siguiente ›
             </button>
           </div>
         }
@@ -329,8 +329,8 @@ export function Calendar() {
               </p>
             ) : null}
             <p className="panel__note">
-              El contador muestra reservas no canceladas por d\u00eda. Pod\u00e9s
-              navegar meses pasados y futuros; toc\u00e1 un d\u00eda para ver la
+              El contador muestra reservas no canceladas por día. Podés
+              navegar meses pasados y futuros; tocá un día para ver la
               grilla horaria.
             </p>
           </Fragment>
@@ -338,10 +338,10 @@ export function Calendar() {
       </Panel>
 
       <Panel
-        title={"D\u00eda seleccionado"}
+        title={"Día seleccionado"}
         subtitle={
           longDate(selectedDate) +
-          " \u00b7 grilla de solo lectura (las acciones est\u00e1n en el detalle)"
+          " · grilla de solo lectura (las acciones están en el detalle)"
         }
         actions={
           <div className="cal-nav">
@@ -349,17 +349,17 @@ export function Calendar() {
               type="button"
               className="button button--sm"
               onClick={() => moveDay(-1)}
-              aria-label="D\u00eda anterior"
+              aria-label="Día anterior"
             >
-              {"\u2039"} D\u00eda anterior
+              ‹ Día anterior
             </button>
             <button
               type="button"
               className="button button--sm"
               onClick={() => moveDay(1)}
-              aria-label="D\u00eda siguiente"
+              aria-label="Día siguiente"
             >
-              D\u00eda siguiente {"\u203a"}
+              Día siguiente ›
             </button>
           </div>
         }
@@ -389,7 +389,7 @@ export function Calendar() {
               <EmptyState
                 title="Sin grilla horaria"
                 hint={
-                  "Revis\u00e1 la configuraci\u00f3n de apertura, cierre y duraci\u00f3n de turnos."
+                  "Revisá la configuración de apertura, cierre y duración de turnos."
                 }
               />
             ) : (
@@ -427,7 +427,7 @@ export function Calendar() {
                       <tr key={slot.start}>
                         <th scope="row" className="cal-grid__time">
                           {slot.start}
-                          {"\u2013"}
+                          –
                           {slot.end}
                         </th>
                         {gridBoxes.map((box) => {
@@ -457,7 +457,7 @@ export function Calendar() {
 
         <div className="cal-day-list">
           <h3 className="cal-day-list__title">
-            Reservas del d\u00eda ({monthState.loading || monthState.error ? "-" : dayRows.length})
+            Reservas del día ({monthState.loading || monthState.error ? "-" : dayRows.length})
           </h3>
           <FetchState loading={monthState.loading} error={monthState.error} />
           {!monthState.loading && !monthState.error ? (
@@ -465,7 +465,7 @@ export function Calendar() {
               <EmptyState
                 title="No hay reservas para esta fecha"
                 hint={
-                  "Prob\u00e1 con otro d\u00eda o cre\u00e1 una reserva desde la pantalla Reservas."
+                  "Probá con otro día o creá una reserva desde la pantalla Reservas."
                 }
               />
             ) : (

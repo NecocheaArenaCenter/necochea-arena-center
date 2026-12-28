@@ -1,5 +1,6 @@
 import { fetchHealth } from "./api";
 import { Boxes } from "./screens/Boxes";
+import { Calendar } from "./screens/Calendar";
 import { Closures } from "./screens/Closures";
 import { Content } from "./screens/Content";
 import { Dashboard } from "./screens/Dashboard";
@@ -16,6 +17,7 @@ import { useState } from "react";
 const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
   { id: "dashboard", label: "Dashboard", icon: "dashboard" },
   { id: "reservations", label: "Reservas", icon: "calendar" },
+  { id: "calendar", label: "Calendario", icon: "calendar" },
   { id: "boxes", label: "PCs", icon: "monitor" },
   { id: "games", label: "Juegos", icon: "games" },
   { id: "content", label: "Contenido web", icon: "content" },
@@ -27,6 +29,7 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
 const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   dashboard: { title: "Dashboard", subtitle: "Próximas reservas y ocupación de PCs" },
   reservations: { title: "Reservas", subtitle: "Bandeja diaria · escrituras locales" },
+  calendar: { title: "Calendario", subtitle: "Vista mensual y diaria de reservas \u00b7 solo lectura" },
   boxes: { title: "PCs", subtitle: "Estado, sesiones y controles (agente pendiente)" },
   games: { title: "Juegos", subtitle: "Catálogo por plataforma" },
   content: { title: "Contenido web", subtitle: "Catálogo, tarifas y datos del sitio" },
@@ -204,6 +207,7 @@ export function App() {
           {screen === "reservations" ? (
             <Reservations date={date} onToday={() => setDate(todayISO())} />
           ) : null}
+          {screen === "calendar" ? <Calendar /> : null}
           {screen === "boxes" ? <Boxes date={date} /> : null}
           {screen === "games" ? <Games /> : null}
           {screen === "content" ? <Content /> : null}

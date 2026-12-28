@@ -3471,3 +3471,283 @@ button.occ:focus-visible {
   width: 18px;
   height: 18px;
 }
+
+/* F41 admin calendar (read-only monthly + day grid) */
+.cal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cal-month__weekdays,
+.cal-month__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.cal-month__weekday {
+  padding: 4px 6px;
+  color: var(--dim);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+.cal-month__empty {
+  min-height: 58px;
+}
+.cal-day-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 58px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.cal-day-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+.cal-day-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cal-day-btn.is-past {
+  opacity: 0.82;
+}
+.cal-day-btn.is-today {
+  border-color: rgba(197, 244, 103, 0.45);
+}
+.cal-day-btn.is-selected {
+  border-color: var(--accent);
+  background: rgba(197, 244, 103, 0.12);
+  opacity: 1;
+}
+.cal-day-btn__number {
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cal-day-btn__count {
+  color: var(--accent);
+  font-size: 9.5px;
+  line-height: 1.2;
+}
+.cal-day-btn__count--muted {
+  color: var(--dim);
+}
+.cal-day-btn__today {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cal-empty-note {
+  margin: 10px 0 0;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.cal-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+  vertical-align: -1px;
+}
+.cal-swatch--free {
+  background: rgba(126, 231, 135, 0.12);
+  border-color: rgba(126, 231, 135, 0.3);
+}
+.cal-swatch--maintenance {
+  background: rgba(246, 199, 106, 0.35);
+  border-color: rgba(246, 199, 106, 0.5);
+}
+.cal-swatch--pending_payment {
+  background: rgba(246, 199, 106, 0.18);
+  border-color: rgba(246, 199, 106, 0.55);
+}
+.cal-swatch--reserved {
+  background: rgba(124, 199, 255, 0.35);
+  border-color: rgba(124, 199, 255, 0.55);
+}
+.cal-swatch--occupied {
+  background: rgba(197, 244, 103, 0.4);
+  border-color: rgba(197, 244, 103, 0.7);
+}
+.cal-swatch--completed {
+  background: rgba(126, 231, 135, 0.35);
+  border-color: rgba(126, 231, 135, 0.55);
+}
+.cal-swatch--cancelled {
+  background: rgba(255, 129, 119, 0.12);
+  border-color: rgba(255, 129, 119, 0.35);
+  opacity: 0.6;
+}
+.cal-grid-wrap {
+  margin-top: 10px;
+}
+.cal-grid {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 11px;
+}
+.cal-grid th {
+  font-weight: 600;
+  color: var(--dim);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 4px 3px;
+  text-align: center;
+}
+.cal-grid__corner,
+.cal-grid__time {
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cal-grid__time {
+  width: 78px;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cal-grid__side {
+  color: var(--muted);
+}
+.cal-cell {
+  min-width: 66px;
+  max-width: 96px;
+  height: 38px;
+  padding: 4px 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  vertical-align: middle;
+  overflow: hidden;
+}
+.cal-cell__free {
+  display: block;
+  color: var(--dim);
+  font-size: 9.5px;
+}
+.cal-cell__organizer {
+  display: block;
+  font-weight: 650;
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-cell__status {
+  display: block;
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-cell--free {
+  border-color: rgba(126, 231, 135, 0.16);
+  background: rgba(126, 231, 135, 0.03);
+}
+.cal-cell--maintenance {
+  border-color: rgba(246, 199, 106, 0.35);
+  background: rgba(246, 199, 106, 0.1);
+}
+.cal-cell--maintenance .cal-cell__status {
+  color: var(--amber);
+}
+.cal-cell--pending_payment {
+  border-color: rgba(246, 199, 106, 0.4);
+  background: rgba(246, 199, 106, 0.09);
+}
+.cal-cell--pending_payment .cal-cell__status {
+  color: var(--amber);
+}
+.cal-cell--reserved {
+  border-color: rgba(124, 199, 255, 0.35);
+  background: rgba(124, 199, 255, 0.1);
+}
+.cal-cell--reserved .cal-cell__status {
+  color: var(--blue);
+}
+.cal-cell--occupied {
+  border-color: rgba(197, 244, 103, 0.45);
+  background: rgba(197, 244, 103, 0.13);
+}
+.cal-cell--occupied .cal-cell__status {
+  color: var(--accent);
+}
+.cal-cell--completed {
+  border-color: rgba(126, 231, 135, 0.3);
+  background: rgba(126, 231, 135, 0.09);
+}
+.cal-cell--completed .cal-cell__status {
+  color: var(--green);
+}
+.cal-cell--cancelled {
+  border-color: rgba(255, 129, 119, 0.2);
+  background: rgba(255, 129, 119, 0.05);
+  opacity: 0.55;
+}
+.cal-day-list {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+}
+.cal-day-list__title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.cal-midnight {
+  margin-left: 6px;
+}
+.cal-day-row--cancelled {
+  opacity: 0.65;
+}
+.cal-day-row--cancelled td:first-child .table__primary {
+  text-decoration: line-through;
+}
+@media (max-width: 720px) {
+  .cal-month__weekdays,
+  .cal-month__grid {
+    gap: 4px;
+  }
+  .cal-day-btn {
+    min-height: 50px;
+    padding: 6px 5px;
+  }
+  .cal-day-btn__count {
+    font-size: 8.5px;
+  }
+  .cal-nav {
+    width: 100%;
+  }
+}

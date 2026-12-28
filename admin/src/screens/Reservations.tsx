@@ -63,7 +63,7 @@ function ReservationDetail({ row }: { row: ReservationRow }) {
           <div className="detail-cell">
             <dt>Fin</dt>
             <dd>
-              {shortDate(row.end_date)} {row.end_time}
+              {shortDate(row.end_date)} {row.end_time} <span className="chip chip--warn">cruza medianoche</span>
             </dd>
           </div>
         ) : null}
@@ -332,7 +332,7 @@ function AddPlayerForm({
   );
 }
 
-function ReservationDetailModal({
+export function ReservationDetailModal({
   row,
   onClose,
   onChanged,

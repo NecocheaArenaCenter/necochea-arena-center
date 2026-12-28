@@ -1,6 +1,7 @@
 export type Screen =
   | "dashboard"
   | "reservations"
+  | "calendar"
   | "boxes"
   | "games"
   | "content"

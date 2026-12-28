@@ -35,8 +35,17 @@ export default function Home({ searchParams }: HomePageProps) {
   return (
     <Suspense
       fallback={
-        <main className="section" aria-busy="true">
-          <p className="eyebrow">CARGANDO NECOCHEA ARENA CENTER…</p>
+        <main className="home-loader" aria-busy="true">
+          <Image
+            className="home-loader__logo"
+            src="/images/logo-nac.png"
+            alt=""
+            width={2156}
+            height={729}
+            sizes="(max-width: 450px) 180px, (max-width: 575px) 40vw, 230px"
+            priority
+          />
+          <span className="sr-only" role="status">Cargando…</span>
         </main>
       }
     >

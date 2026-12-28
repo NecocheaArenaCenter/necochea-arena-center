@@ -43,6 +43,14 @@ import type {
   UpdateUserPhoneResult,
   WelcomePendingRow,
   WelcomeSendResult,
+  BuffetProduct,
+  BuffetProductInput,
+  BuffetReport,
+  BuffetReportPeriod,
+  BuffetSale,
+  BuffetSaleInput,
+  BuffetStockInput,
+  BuffetStockMovement,
 } from "./types";
 
 export class ApiError extends Error {
@@ -244,3 +252,39 @@ export const resetUserPassword = (id: string) =>
 
 export const sendWelcome = (id: string) =>
   post<WelcomeSendResult>(`/api/welcome/${encodeURIComponent(id)}/send`, {});
+
+// F43: Buffet MVP
+
+export const fetchBuffetProducts = (includeArchived = true) =>
+  get<BuffetProduct[]>(`/api/buffet/products?include_archived=${includeArchived ? "1" : "0"}`);
+
+export const createBuffetProduct = (payload: BuffetProductInput) =>
+  post<BuffetProduct>("/api/buffet/products", payload);
+
+export const updateBuffetProduct = (
+  id: string,
+  payload: Partial<BuffetProductInput> & { is_active?: 0 | 1 }
+) => post<BuffetProduct>(`/api/buffet/products/${encodeURIComponent(id)}`, payload);
+
+export const adjustBuffetStock = (id: string, payload: BuffetStockInput) =>
+  post<{ product: BuffetProduct; movement: BuffetStockMovement }>(
+    `/api/buffet/products/${encodeURIComponent(id)}/stock`,
+    payload
+  );
+
+export const fetchBuffetSales = (date?: string) =>
+  get<BuffetSale[]>(
+    date ? `/api/buffet/sales?date=${encodeURIComponent(date)}` : "/api/buffet/sales"
+  );
+
+export const createBuffetSale = (payload: BuffetSaleInput) =>
+  post<BuffetSale>("/api/buffet/sales", payload);
+
+export const voidBuffetSale = (id: string, reason?: string) =>
+  post<BuffetSale>(
+    `/api/buffet/sales/${encodeURIComponent(id)}/void`,
+    reason ? { reason } : {}
+  );
+
+export const fetchBuffetReport = (period: BuffetReportPeriod = "today") =>
+  get<BuffetReport>(`/api/buffet/report?period=${period}`);

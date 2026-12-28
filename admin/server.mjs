@@ -3678,6 +3678,848 @@ function addReservationPlayer(id, body) {
   return updated;
 }
 
+// ---------------------------------------------------------------------------
+// F43: Buffet MVP (productos, stock, ventas y reporte separado de Cierres)
+// ---------------------------------------------------------------------------
+
+const ARGENTINA_TZ = "America/Argentina/Buenos_Aires";
+
+function argentinaDateISO(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: ARGENTINA_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const values = {};
+  for (const part of parts) values[part.type] = part.value;
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function roundTo(value, decimals = 2) {
+  const factor = 10 ** decimals;
+  return Math.round((Number(value) + Number.EPSILON) * factor) / factor;
+}
+
+function suggestedPriceArs(costPriceArs, marginPercent) {
+  const cost = Number(costPriceArs) || 0;
+  const margin = Number(marginPercent) || 0;
+  return Math.max(0, Math.round(cost * (1 + margin / 100)));
+}
+
+function buffetUnitsSold30dByProduct(today = argentinaDateISO()) {
+  const from = addDaysISO(today, -29);
+  const rows = all(
+    `SELECT i.product_id AS product_id, SUM(i.quantity) AS units
+       FROM buffet_sale_items i
+       JOIN buffet_sales s ON s.id = i.sale_id
+      WHERE s.status = 'completed' AND s.business_date >= ? AND s.business_date <= ?
+      GROUP BY i.product_id`,
+    from,
+    today
+  );
+  const map = new Map();
+  for (const row of rows) map.set(row.product_id, Number(row.units) || 0);
+  return map;
+}
+
+function decorateBuffetProduct(row, unitsSold30 = 0) {
+  const cost = Number(row.cost_price_ars) || 0;
+  const sale = Number(row.sale_price_ars) || 0;
+  const stock = Number(row.stock_quantity) || 0;
+  const minStock = Number(row.min_stock) || 0;
+  const maxStock =
+    row.max_stock === null || row.max_stock === undefined ? null : Number(row.max_stock);
+  const marginPercent = Number(row.margin_percent) || 0;
+  const suggested = suggestedPriceArs(cost, marginPercent);
+  const actualMargin = cost > 0 ? roundTo(((sale - cost) / cost) * 100, 2) : null;
+  const units = Number(unitsSold30) || 0;
+  const avgDaily = units / 30;
+  const rawDaysCover = avgDaily > 0 ? stock / avgDaily : null;
+  const daysCover = rawDaysCover === null ? null : roundTo(rawDaysCover, 1);
+  let stockStatus = "ok";
+  if (stock <= 0) stockStatus = "out";
+  else if (stock <= minStock) stockStatus = "low";
+  else if (
+    (maxStock !== null && maxStock > 0 && stock >= maxStock) ||
+    (rawDaysCover !== null && rawDaysCover > 60)
+  ) {
+    stockStatus = "over";
+  }
+  // units is the exact 30-day total, avoiding floating drift from (units / 30) * 30.
+  const suggestedPurchase = Math.max(0, Math.ceil(units + minStock - stock));
+  return {
+    ...row,
+    cost_price_ars: cost,
+    margin_percent: marginPercent,
+    sale_price_ars: sale,
+    stock_quantity: stock,
+    min_stock: minStock,
+    max_stock: maxStock,
+    is_active: Number(row.is_active) === 1 ? 1 : 0,
+    suggested_price_ars: suggested,
+    actual_margin_percent: actualMargin,
+    units_sold_30d: units,
+    avg_daily_sales: roundTo(avgDaily, 4),
+    days_cover: daysCover,
+    stock_status: stockStatus,
+    suggested_purchase: suggestedPurchase,
+  };
+}
+
+function buffetProductRow(id) {
+  return one(`SELECT * FROM buffet_products WHERE id = ?`, id);
+}
+
+function buffetProductById(id, today = argentinaDateISO()) {
+  const row = buffetProductRow(id);
+  if (!row) return null;
+  const units = buffetUnitsSold30dByProduct(today);
+  return decorateBuffetProduct(row, units.get(id) ?? 0);
+}
+
+function listBuffetProducts({ includeArchived = true, today = argentinaDateISO() } = {}) {
+  const rows = includeArchived
+    ? all(
+        `SELECT * FROM buffet_products
+          ORDER BY is_active DESC, name COLLATE NOCASE, created_at`
+      )
+    : all(
+        `SELECT * FROM buffet_products
+          WHERE is_active = 1
+          ORDER BY name COLLATE NOCASE, created_at`
+      );
+  const units = buffetUnitsSold30dByProduct(today);
+  return rows.map((row) => decorateBuffetProduct(row, units.get(row.id) ?? 0));
+}
+
+function validateBuffetProductBody(body, { partial = false } = {}) {
+  plainBody(body);
+  const fields = {};
+  let name;
+  if (!partial || body.name !== undefined) {
+    name = textField(body, "name", "El nombre", fields, { required: true, max: 120 });
+  }
+  let category;
+  if (!partial || body.category !== undefined) {
+    if (body.category === undefined || body.category === null) category = "";
+    else if (typeof body.category !== "string") fields.category = "La categoría debe ser texto.";
+    else if (body.category.trim().length > 60)
+      fields.category = "La categoría no puede superar 60 caracteres.";
+    else category = body.category.trim();
+  }
+  let barcode;
+  if (!partial || body.barcode !== undefined) {
+    if (body.barcode === undefined || body.barcode === null) barcode = null;
+    else if (typeof body.barcode !== "string")
+      fields.barcode = "El código de barras debe ser texto.";
+    else {
+      const trimmed = body.barcode.trim();
+      if (trimmed.length > 64)
+        fields.barcode = "El código de barras no puede superar 64 caracteres.";
+      else barcode = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  let unit;
+  if (!partial || body.unit !== undefined) {
+    if (body.unit === undefined || body.unit === null) unit = null;
+    else if (typeof body.unit !== "string") fields.unit = "La unidad debe ser texto.";
+    else {
+      const trimmed = body.unit.trim();
+      if (trimmed.length > 20) fields.unit = "La unidad no puede superar 20 caracteres.";
+      else unit = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  let costPriceArs;
+  if (!partial || body.cost_price_ars !== undefined) {
+    const value =
+      body.cost_price_ars === undefined || body.cost_price_ars === null
+        ? 0
+        : body.cost_price_ars;
+    if (!Number.isInteger(value) || value < 0)
+      fields.cost_price_ars = "El costo debe ser un entero mayor o igual a 0.";
+    else costPriceArs = value;
+  }
+  let marginPercent;
+  if (!partial || body.margin_percent !== undefined) {
+    const value =
+      body.margin_percent === undefined || body.margin_percent === null ? 0 : body.margin_percent;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+      fields.margin_percent = "El margen debe ser un número mayor o igual a 0.";
+    else marginPercent = value;
+  }
+  let salePriceArs;
+  if (body.sale_price_ars !== undefined && body.sale_price_ars !== null) {
+    if (!Number.isInteger(body.sale_price_ars) || body.sale_price_ars < 0)
+      fields.sale_price_ars = "El precio de venta debe ser un entero mayor o igual a 0.";
+    else salePriceArs = body.sale_price_ars;
+  } else if (body.sale_price_ars === null) {
+    fields.sale_price_ars = "El precio de venta debe ser un entero mayor o igual a 0.";
+  }
+  let minStock;
+  if (!partial || body.min_stock !== undefined) {
+    const value = body.min_stock === undefined || body.min_stock === null ? 0 : body.min_stock;
+    if (!Number.isInteger(value) || value < 0)
+      fields.min_stock = "El stock mínimo debe ser un entero mayor o igual a 0.";
+    else minStock = value;
+  }
+  let maxStock;
+  if (!partial || body.max_stock !== undefined) {
+    if (body.max_stock === undefined || body.max_stock === null || body.max_stock === "") {
+      maxStock = null;
+    } else if (!Number.isInteger(body.max_stock) || body.max_stock < 0) {
+      fields.max_stock =
+        "El stock máximo debe ser un entero mayor o igual a 0 o quedar vacío.";
+    } else maxStock = body.max_stock;
+  }
+  let isActive;
+  if (!partial || body.is_active !== undefined) {
+    if (body.is_active === undefined || body.is_active === null) {
+      isActive = partial ? undefined : 1;
+    } else if (body.is_active === true || body.is_active === 1) isActive = 1;
+    else if (body.is_active === false || body.is_active === 0) isActive = 0;
+    else fields.is_active = "is_active debe ser 0 o 1.";
+  }
+  let initialStock;
+  if (!partial) {
+    const raw = body.initial_stock !== undefined ? body.initial_stock : body.stock_quantity;
+    if (raw === undefined || raw === null) initialStock = 0;
+    else if (!Number.isInteger(raw) || raw < 0)
+      fields.initial_stock = "El stock inicial debe ser un entero mayor o igual a 0.";
+    else initialStock = raw;
+  } else if (body.stock_quantity !== undefined) {
+    fields.stock_quantity =
+      "El stock se modifica con un ajuste de stock, no al editar el producto.";
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  return {
+    name,
+    category,
+    barcode,
+    unit,
+    costPriceArs,
+    marginPercent,
+    salePriceArs,
+    minStock,
+    maxStock,
+    isActive,
+    initialStock,
+  };
+}
+
+function assertBuffetBarcodeAvailable(barcode, excludeId = null) {
+  if (!barcode) return;
+  const existing = excludeId
+    ? one(
+        `SELECT id FROM buffet_products WHERE barcode = ? AND id <> ? LIMIT 1`,
+        barcode,
+        excludeId
+      )
+    : one(`SELECT id FROM buffet_products WHERE barcode = ? LIMIT 1`, barcode);
+  if (existing) {
+    fail(409, "Ya existe un producto con ese código de barras.", {
+      barcode: "Ese código de barras ya está en uso.",
+    });
+  }
+}
+
+function createBuffetProductRecord(body) {
+  const input = validateBuffetProductBody(body, { partial: false });
+  const id = randomUUID();
+  const timestamp = nowIso();
+  const salePrice =
+    input.salePriceArs === undefined
+      ? suggestedPriceArs(input.costPriceArs, input.marginPercent)
+      : input.salePriceArs;
+  try {
+    withWriteTransaction(() => {
+      assertBuffetBarcodeAvailable(input.barcode);
+      run(
+        `INSERT INTO buffet_products (
+           id, name, category, barcode, unit, cost_price_ars, margin_percent, sale_price_ars,
+           stock_quantity, min_stock, max_stock, is_active, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        input.name,
+        input.category ?? "",
+        input.barcode ?? null,
+        input.unit ?? null,
+        input.costPriceArs,
+        input.marginPercent,
+        salePrice,
+        input.initialStock,
+        input.minStock,
+        input.maxStock ?? null,
+        input.isActive ?? 1,
+        timestamp,
+        timestamp
+      );
+      if (input.initialStock > 0) {
+        run(
+          `INSERT INTO buffet_stock_movements
+             (id, product_id, movement_type, quantity_delta, unit_cost_ars, reason, sale_id, created_at)
+           VALUES (?, ?, 'initial', ?, ?, ?, NULL, ?)`,
+          randomUUID(),
+          id,
+          input.initialStock,
+          input.costPriceArs,
+          "Stock inicial",
+          timestamp
+        );
+      }
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (sqliteKind(error) === "unique") {
+      fail(409, "Ya existe un producto con ese código de barras.", {
+        barcode: "Ese código de barras ya está en uso.",
+      });
+    }
+    mapWriteError(error);
+  }
+  return buffetProductById(id);
+}
+
+function updateBuffetProductRecord(id, body) {
+  const current = buffetProductRow(id);
+  if (!current) fail(404, `No existe el producto ${id}.`);
+  const input = validateBuffetProductBody(body, { partial: true });
+  const changed = [
+    input.name,
+    input.category,
+    input.barcode,
+    input.unit,
+    input.costPriceArs,
+    input.marginPercent,
+    input.salePriceArs,
+    input.minStock,
+    input.maxStock,
+    input.isActive,
+  ].some((value) => value !== undefined);
+  if (!changed) return buffetProductById(id);
+  try {
+    withWriteTransaction(() => {
+      if (input.barcode !== undefined) assertBuffetBarcodeAvailable(input.barcode, id);
+      run(
+        `UPDATE buffet_products
+            SET name = ?, category = ?, barcode = ?, unit = ?, cost_price_ars = ?,
+                margin_percent = ?, sale_price_ars = ?, min_stock = ?, max_stock = ?,
+                is_active = ?, updated_at = ?
+          WHERE id = ?`,
+        input.name ?? current.name,
+        input.category ?? current.category,
+        input.barcode === undefined ? current.barcode : input.barcode,
+        input.unit === undefined ? current.unit : input.unit,
+        input.costPriceArs ?? current.cost_price_ars,
+        input.marginPercent ?? current.margin_percent,
+        input.salePriceArs ?? current.sale_price_ars,
+        input.minStock ?? current.min_stock,
+        input.maxStock === undefined ? current.max_stock : input.maxStock,
+        input.isActive ?? current.is_active,
+        nowIso(),
+        id
+      );
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (sqliteKind(error) === "unique") {
+      fail(409, "Ya existe un producto con ese código de barras.", {
+        barcode: "Ese código de barras ya está en uso.",
+      });
+    }
+    mapWriteError(error);
+  }
+  return buffetProductById(id);
+}
+
+function adjustBuffetStockRecord(id, body) {
+  const current = buffetProductRow(id);
+  if (!current) fail(404, `No existe el producto ${id}.`);
+  plainBody(body);
+  const fields = {};
+  const mode = body.mode;
+  if (mode !== "purchase" && mode !== "adjustment" && mode !== "waste") {
+    fields.mode = "El modo debe ser purchase, adjustment o waste.";
+  }
+  let reason = null;
+  if (body.reason !== undefined && body.reason !== null) {
+    if (typeof body.reason !== "string") fields.reason = "El motivo debe ser texto.";
+    else {
+      const trimmed = body.reason.trim();
+      if (trimmed.length > 200) fields.reason = "El motivo no puede superar 200 caracteres.";
+      else reason = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  let quantity;
+  let delta;
+  let newStock;
+  let unitCostArs;
+  if (mode === "purchase" || mode === "waste") {
+    if (!Number.isInteger(body.quantity) || body.quantity <= 0) {
+      fields.quantity = "La cantidad debe ser un entero mayor a 0.";
+    } else quantity = body.quantity;
+    if (
+      mode === "purchase" &&
+      body.unit_cost_ars !== undefined &&
+      body.unit_cost_ars !== null
+    ) {
+      if (!Number.isInteger(body.unit_cost_ars) || body.unit_cost_ars < 0) {
+        fields.unit_cost_ars = "El costo unitario debe ser un entero mayor o igual a 0.";
+      } else unitCostArs = body.unit_cost_ars;
+    }
+    if (mode === "waste" && reason === null && !fields.reason) {
+      fields.reason = "El motivo es obligatorio para descartar stock.";
+    }
+  }
+  if (mode === "adjustment") {
+    if (reason === null && !fields.reason) {
+      fields.reason = "El motivo es obligatorio para ajustar el stock.";
+    }
+    const hasNewStock = body.new_stock !== undefined && body.new_stock !== null;
+    const rawDelta = body.delta !== undefined ? body.delta : body.quantity_delta;
+    const hasDelta = rawDelta !== undefined && rawDelta !== null;
+    if (hasNewStock && hasDelta) {
+      fields.new_stock = "Indicá stock nuevo o delta, no ambos.";
+    } else if (hasNewStock) {
+      if (!Number.isInteger(body.new_stock) || body.new_stock < 0) {
+        fields.new_stock = "El stock nuevo debe ser un entero mayor o igual a 0.";
+      } else newStock = body.new_stock;
+    } else if (hasDelta) {
+      if (!Number.isInteger(rawDelta) || rawDelta === 0) {
+        fields.delta = "El ajuste debe ser un entero distinto de 0.";
+      } else delta = rawDelta;
+    } else {
+      fields.new_stock = "Indicá el stock nuevo o el ajuste (delta).";
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+
+  const currentStock = Number(current.stock_quantity) || 0;
+  let movementDelta;
+  let movementType;
+  let movementUnitCost = null;
+  let movementReason = reason;
+  if (mode === "purchase") {
+    movementDelta = quantity;
+    movementType = "purchase";
+    movementUnitCost = unitCostArs ?? null;
+    if (movementReason === null) movementReason = "Compra";
+  } else if (mode === "waste") {
+    if (currentStock - quantity < 0) {
+      fail(
+        409,
+        `Stock insuficiente para descartar "${current.name}": disponible ${currentStock}, cantidad ${quantity}.`
+      );
+    }
+    movementDelta = -quantity;
+    movementType = "waste";
+  } else {
+    const resultStock = newStock !== undefined ? newStock : currentStock + delta;
+    if (resultStock < 0) {
+      fail(
+        409,
+        `El ajuste deja el stock de "${current.name}" en negativo (disponible ${currentStock}).`
+      );
+    }
+    movementDelta = resultStock - currentStock;
+    if (movementDelta === 0) fail(400, "El stock no cambia con ese ajuste.");
+    movementType = "adjustment";
+  }
+  const resultStock = currentStock + movementDelta;
+  const movementId = randomUUID();
+  const timestamp = nowIso();
+  try {
+    withWriteTransaction(() => {
+      run(
+        `UPDATE buffet_products
+            SET stock_quantity = ?, cost_price_ars = ?, updated_at = ?
+          WHERE id = ?`,
+        resultStock,
+        unitCostArs !== undefined ? unitCostArs : current.cost_price_ars,
+        timestamp,
+        id
+      );
+      run(
+        `INSERT INTO buffet_stock_movements
+           (id, product_id, movement_type, quantity_delta, unit_cost_ars, reason, sale_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+        movementId,
+        id,
+        movementType,
+        movementDelta,
+        movementUnitCost,
+        movementReason,
+        timestamp
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return {
+    product: buffetProductById(id),
+    movement: one(`SELECT * FROM buffet_stock_movements WHERE id = ?`, movementId),
+  };
+}
+
+function decorateBuffetSale(saleRow) {
+  return {
+    ...saleRow,
+    items: all(
+      `SELECT id, sale_id, product_id, product_name, quantity, unit_price_ars, unit_cost_ars,
+              subtotal_ars, cost_subtotal_ars
+         FROM buffet_sale_items
+        WHERE sale_id = ?
+        ORDER BY rowid`,
+      saleRow.id
+    ),
+  };
+}
+
+function buffetSaleById(id) {
+  const row = one(`SELECT * FROM buffet_sales WHERE id = ?`, id);
+  return row ? decorateBuffetSale(row) : null;
+}
+
+function listBuffetSales({ date = null, from = null, to = null, today = argentinaDateISO() } = {}) {
+  const hasFrom = from !== null && from !== undefined;
+  const hasTo = to !== null && to !== undefined;
+  let start;
+  let end;
+  if (hasFrom && hasTo) {
+    if (!isCalendarDate(from) || !isCalendarDate(to)) {
+      fail(400, "Parámetros from/to inválidos; se espera YYYY-MM-DD.");
+    }
+    if (from > to) fail(400, "from no puede ser mayor que to.");
+    start = from;
+    end = to;
+  } else if (hasFrom || hasTo) {
+    fail(400, "Los parámetros from y to deben venir juntos; se espera YYYY-MM-DD.");
+  } else {
+    const day = date ?? today;
+    if (!isCalendarDate(day)) fail(400, "Parámetro date inválido; se espera YYYY-MM-DD.");
+    start = day;
+    end = day;
+  }
+  return all(
+    `SELECT * FROM buffet_sales
+      WHERE business_date >= ? AND business_date <= ?
+      ORDER BY sold_at DESC, created_at DESC, rowid DESC`,
+    start,
+    end
+  ).map(decorateBuffetSale);
+}
+
+function createBuffetSaleRecord(body, options = {}) {
+  const now = options.now instanceof Date ? options.now : new Date();
+  plainBody(body);
+  const fields = {};
+  const paymentMethod = body.payment_method;
+  if (paymentMethod !== "cash" && paymentMethod !== "transfer") {
+    fields.payment_method = "El método de pago debe ser Efectivo (cash) o Transferencia (transfer).";
+  }
+  let notes = null;
+  if (body.notes !== undefined && body.notes !== null) {
+    if (typeof body.notes !== "string") fields.notes = "Las notas deben ser texto.";
+    else {
+      const trimmed = body.notes.trim();
+      if (trimmed.length > 500) fields.notes = "Las notas no pueden superar 500 caracteres.";
+      else notes = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  const rawItems = body.items;
+  const items = [];
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    fields.items = "Agregá al menos un producto a la venta.";
+  } else if (rawItems.length > 100) {
+    fields.items = "La venta admite hasta 100 líneas.";
+  } else {
+    const byProduct = new Map();
+    for (const [index, item] of rawItems.entries()) {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) {
+        fields.items = "Cada ítem debe ser un objeto con product_id y quantity.";
+        break;
+      }
+      const productId = typeof item.product_id === "string" ? item.product_id.trim() : "";
+      if (productId.length === 0) {
+        fields.items = `El ítem ${index + 1} no tiene product_id.`;
+        break;
+      }
+      if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+        fields.items = `La cantidad del ítem ${index + 1} debe ser un entero mayor a 0.`;
+        break;
+      }
+      const existing = byProduct.get(productId);
+      if (existing) existing.quantity += item.quantity;
+      else byProduct.set(productId, { product_id: productId, quantity: item.quantity });
+    }
+    if (!fields.items) items.push(...byProduct.values());
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+
+  const saleId = randomUUID();
+  const timestamp = now.toISOString();
+  const businessDate = argentinaDateISO(now);
+  const touchedAt = nowIso();
+  try {
+    withWriteTransaction(() => {
+      const lines = [];
+      let total = 0;
+      for (const item of items) {
+        const product = buffetProductRow(item.product_id);
+        if (!product) fail(422, `No existe el producto ${item.product_id}.`);
+        if (Number(product.is_active) !== 1) {
+          fail(422, `El producto "${product.name}" está archivado y no se puede vender.`);
+        }
+        const stock = Number(product.stock_quantity) || 0;
+        if (stock < item.quantity) {
+          fail(
+            409,
+            `Stock insuficiente para "${product.name}": disponible ${stock}, pedido ${item.quantity}.`
+          );
+        }
+        const unitPrice = Number(product.sale_price_ars) || 0;
+        const unitCost = Number(product.cost_price_ars) || 0;
+        const subtotal = unitPrice * item.quantity;
+        const costSubtotal = unitCost * item.quantity;
+        total += subtotal;
+        lines.push({
+          id: randomUUID(),
+          product,
+          quantity: item.quantity,
+          unitPrice,
+          unitCost,
+          subtotal,
+          costSubtotal,
+        });
+      }
+      run(
+        `INSERT INTO buffet_sales
+           (id, sold_at, business_date, total_ars, payment_method, notes, status, voided_at,
+            void_reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'completed', NULL, NULL, ?)`,
+        saleId,
+        timestamp,
+        businessDate,
+        total,
+        paymentMethod,
+        notes,
+        timestamp
+      );
+      for (const line of lines) {
+        run(
+          `INSERT INTO buffet_sale_items
+             (id, sale_id, product_id, product_name, quantity, unit_price_ars, unit_cost_ars,
+              subtotal_ars, cost_subtotal_ars)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          line.id,
+          saleId,
+          line.product.id,
+          line.product.name,
+          line.quantity,
+          line.unitPrice,
+          line.unitCost,
+          line.subtotal,
+          line.costSubtotal
+        );
+        run(
+          `UPDATE buffet_products SET stock_quantity = ?, updated_at = ? WHERE id = ?`,
+          Number(line.product.stock_quantity) - line.quantity,
+          touchedAt,
+          line.product.id
+        );
+        run(
+          `INSERT INTO buffet_stock_movements
+             (id, product_id, movement_type, quantity_delta, unit_cost_ars, reason, sale_id, created_at)
+           VALUES (?, ?, 'sale', ?, ?, NULL, ?, ?)`,
+          randomUUID(),
+          line.product.id,
+          -line.quantity,
+          line.unitCost,
+          saleId,
+          timestamp
+        );
+      }
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return buffetSaleById(saleId);
+}
+
+function voidBuffetSaleRecord(id, body = {}) {
+  plainBody(body);
+  const fields = {};
+  let reason = null;
+  if (body.reason !== undefined && body.reason !== null) {
+    if (typeof body.reason !== "string") fields.reason = "El motivo debe ser texto.";
+    else {
+      const trimmed = body.reason.trim();
+      if (trimmed.length > 200) fields.reason = "El motivo no puede superar 200 caracteres.";
+      else reason = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+  if (Object.keys(fields).length > 0) fail(400, "Datos inválidos.", fields);
+  const current = buffetSaleById(id);
+  if (!current) fail(404, `No existe la venta ${id}.`);
+  if (current.status === "voided") fail(409, "La venta ya fue anulada.");
+  const timestamp = nowIso();
+  try {
+    withWriteTransaction(() => {
+      const fresh = one(`SELECT status FROM buffet_sales WHERE id = ?`, id);
+      if (!fresh) fail(404, `No existe la venta ${id}.`);
+      if (fresh.status === "voided") fail(409, "La venta ya fue anulada.");
+      const items = all(`SELECT * FROM buffet_sale_items WHERE sale_id = ? ORDER BY rowid`, id);
+      for (const item of items) {
+        run(
+          `UPDATE buffet_products SET stock_quantity = stock_quantity + ?, updated_at = ?
+            WHERE id = ?`,
+          item.quantity,
+          timestamp,
+          item.product_id
+        );
+        run(
+          `INSERT INTO buffet_stock_movements
+             (id, product_id, movement_type, quantity_delta, unit_cost_ars, reason, sale_id, created_at)
+           VALUES (?, ?, 'void_sale', ?, ?, ?, ?, ?)`,
+          randomUUID(),
+          item.product_id,
+          item.quantity,
+          item.unit_cost_ars,
+          reason ?? "Anulación de venta",
+          id,
+          timestamp
+        );
+      }
+      run(
+        `UPDATE buffet_sales SET status = 'voided', voided_at = ?, void_reason = ? WHERE id = ?`,
+        timestamp,
+        reason,
+        id
+      );
+    });
+  } catch (error) {
+    mapWriteError(error);
+  }
+  return buffetSaleById(id);
+}
+
+function buffetReport(params = {}, options = {}) {
+  const now = options.now instanceof Date ? options.now : new Date();
+  const today = argentinaDateISO(now);
+  const hasFrom = params.from !== undefined && params.from !== null;
+  const hasTo = params.to !== undefined && params.to !== null;
+  let from;
+  let to;
+  let resolvedPeriod;
+  if (hasFrom || hasTo) {
+    if (hasFrom !== hasTo) fail(400, "Los parámetros from y to deben venir juntos; se espera YYYY-MM-DD.");
+    if (!isCalendarDate(params.from) || !isCalendarDate(params.to)) {
+      fail(400, "Parámetros from/to inválidos; se espera YYYY-MM-DD.");
+    }
+    if (params.from > params.to) fail(400, "from no puede ser mayor que to.");
+    from = params.from;
+    to = params.to;
+    resolvedPeriod = "custom";
+  } else {
+    const requested = params.period ?? "today";
+    if (requested === "today") {
+      resolvedPeriod = "today";
+      from = today;
+      to = today;
+    } else if (requested === "month") {
+      resolvedPeriod = "month";
+      const range = monthRange(today.slice(0, 7));
+      from = range.from;
+      to = range.to;
+    } else if (requested === "30d") {
+      resolvedPeriod = "30d";
+      from = addDaysISO(today, -29);
+      to = today;
+    } else {
+      fail(400, "Período inválido; usá today, month, 30d o from/to.");
+    }
+  }
+  const totals = one(
+    `SELECT COUNT(*) AS sales_count, COALESCE(SUM(total_ars), 0) AS revenue_ars
+       FROM buffet_sales
+      WHERE status = 'completed' AND business_date >= ? AND business_date <= ?`,
+    from,
+    to
+  );
+  const costRow = one(
+    `SELECT COALESCE(SUM(i.cost_subtotal_ars), 0) AS cost_ars
+       FROM buffet_sale_items i
+       JOIN buffet_sales s ON s.id = i.sale_id
+      WHERE s.status = 'completed' AND s.business_date >= ? AND s.business_date <= ?`,
+    from,
+    to
+  );
+  const salesCount = Number(totals.sales_count) || 0;
+  const revenue = Number(totals.revenue_ars) || 0;
+  const cost = Number(costRow.cost_ars) || 0;
+  const grossProfit = revenue - cost;
+  const topProducts = all(
+    `SELECT i.product_id AS product_id,
+            COALESCE(p.name, MAX(i.product_name)) AS product_name,
+            SUM(i.quantity) AS quantity,
+            SUM(i.subtotal_ars) AS revenue_ars,
+            SUM(i.cost_subtotal_ars) AS cost_ars,
+            SUM(i.subtotal_ars) - SUM(i.cost_subtotal_ars) AS profit_ars
+       FROM buffet_sale_items i
+       JOIN buffet_sales s ON s.id = i.sale_id
+       LEFT JOIN buffet_products p ON p.id = i.product_id
+      WHERE s.status = 'completed' AND s.business_date >= ? AND s.business_date <= ?
+      GROUP BY i.product_id
+      ORDER BY revenue_ars DESC, quantity DESC, product_name COLLATE NOCASE
+      LIMIT 10`,
+    from,
+    to
+  ).map((row) => ({
+    product_id: row.product_id,
+    product_name: row.product_name,
+    quantity: Number(row.quantity) || 0,
+    revenue_ars: Number(row.revenue_ars) || 0,
+    cost_ars: Number(row.cost_ars) || 0,
+    profit_ars: Number(row.profit_ars) || 0,
+  }));
+  const metrics = listBuffetProducts({ includeArchived: false, today });
+  const valueCost = metrics.reduce(
+    (sum, product) => sum + product.stock_quantity * product.cost_price_ars,
+    0
+  );
+  const valueSale = metrics.reduce(
+    (sum, product) => sum + product.stock_quantity * product.sale_price_ars,
+    0
+  );
+  const suggestedPurchases = metrics
+    .filter((product) => product.suggested_purchase > 0)
+    .sort(
+      (a, b) =>
+        b.suggested_purchase - a.suggested_purchase || a.name.localeCompare(b.name)
+    );
+  return {
+    period: resolvedPeriod,
+    from,
+    to,
+    business_date: today,
+    sales_count: salesCount,
+    revenue_ars: revenue,
+    cost_ars: cost,
+    gross_profit_ars: grossProfit,
+    top_products: topProducts,
+    inventory: {
+      active_products: metrics.length,
+      value_cost_ars: valueCost,
+      value_sale_ars: valueSale,
+    },
+    alerts: {
+      out_of_stock: metrics.filter((product) => product.stock_status === "out"),
+      low_stock: metrics.filter((product) => product.stock_status === "low"),
+      overstock: metrics.filter((product) => product.stock_status === "over"),
+    },
+    suggested_purchases: suggestedPurchases,
+  };
+}
 // F35: opaque signature for the admin auto-refresh poll. PRAGMA data_version
 // changes when another connection (the Next.js site) commits, while the counts
 // and MAX(created_at) cover writes made through this same connection too.
@@ -3692,9 +4534,15 @@ function dataVersion() {
        (SELECT COUNT(*) FROM reservation_slots) AS reservation_slots,
        (SELECT COUNT(*) FROM profiles) AS profiles,
        (SELECT COUNT(*) FROM welcome_tokens) AS welcome_tokens,
+       (SELECT COUNT(*) FROM buffet_products) AS buffet_products,
+       (SELECT COUNT(*) FROM buffet_sales) AS buffet_sales,
+       (SELECT COUNT(*) FROM buffet_stock_movements) AS buffet_stock_movements,
        (SELECT COALESCE(MAX(created_at), '') FROM reservation_events) AS last_event_at,
        (SELECT COALESCE(MAX(created_at), '') FROM profiles) AS last_profile_at,
-       (SELECT COALESCE(MAX(created_at), '') FROM welcome_tokens) AS last_welcome_at`
+       (SELECT COALESCE(MAX(created_at), '') FROM welcome_tokens) AS last_welcome_at,
+       (SELECT COALESCE(MAX(updated_at), '') FROM buffet_products) AS last_buffet_product_at,
+       (SELECT COALESCE(MAX(created_at), '') FROM buffet_sales) AS last_buffet_sale_at,
+       (SELECT COALESCE(MAX(created_at), '') FROM buffet_stock_movements) AS last_buffet_movement_at`
   );
   const raw = [
     pragma && pragma.data_version !== undefined ? pragma.data_version : 0,
@@ -3703,9 +4551,15 @@ function dataVersion() {
     row && row.reservation_slots !== undefined ? row.reservation_slots : 0,
     row && row.profiles !== undefined ? row.profiles : 0,
     row && row.welcome_tokens !== undefined ? row.welcome_tokens : 0,
+    row && row.buffet_products !== undefined ? row.buffet_products : 0,
+    row && row.buffet_sales !== undefined ? row.buffet_sales : 0,
+    row && row.buffet_stock_movements !== undefined ? row.buffet_stock_movements : 0,
     row && row.last_event_at !== undefined ? row.last_event_at : "",
     row && row.last_profile_at !== undefined ? row.last_profile_at : "",
     row && row.last_welcome_at !== undefined ? row.last_welcome_at : "",
+    row && row.last_buffet_product_at !== undefined ? row.last_buffet_product_at : "",
+    row && row.last_buffet_sale_at !== undefined ? row.last_buffet_sale_at : "",
+    row && row.last_buffet_movement_at !== undefined ? row.last_buffet_movement_at : "",
   ].join("|");
   return createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }
@@ -3778,6 +4632,31 @@ function handleGet(url, response) {
         });
       }
     }
+    return;
+  }
+  if (url.pathname === "/api/buffet/products") {
+    const includeArchivedParam = url.searchParams.get("include_archived");
+    const includeArchived =
+      includeArchivedParam === null
+        ? true
+        : !(includeArchivedParam === "0" || includeArchivedParam === "false");
+    sendJson(response, 200, listBuffetProducts({ includeArchived }));
+    return;
+  }
+  if (url.pathname === "/api/buffet/sales") {
+    sendJson(response, 200, listBuffetSales({
+      date: url.searchParams.get("date"),
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to"),
+    }));
+    return;
+  }
+  if (url.pathname === "/api/buffet/report") {
+    sendJson(response, 200, buffetReport({
+      period: url.searchParams.get("period"),
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to"),
+    }));
     return;
   }
   if (url.pathname === "/api/agents") {
@@ -3983,6 +4862,33 @@ async function handlePost(request, url, response) {
   const body = await readJsonBody(request);
   const pathname = url.pathname;
 
+  if (pathname === "/api/buffet/products") {
+    sendJson(response, 201, createBuffetProductRecord(body));
+    return;
+  }
+
+  const buffetStockMatch = /^\/api\/buffet\/products\/([^/]+)\/stock$/.exec(pathname);
+  if (buffetStockMatch) {
+    sendJson(response, 200, adjustBuffetStockRecord(routeId(buffetStockMatch[1]), body));
+    return;
+  }
+
+  const buffetProductMatch = /^\/api\/buffet\/products\/([^/]+)$/.exec(pathname);
+  if (buffetProductMatch) {
+    sendJson(response, 200, updateBuffetProductRecord(routeId(buffetProductMatch[1]), body));
+    return;
+  }
+
+  if (pathname === "/api/buffet/sales") {
+    sendJson(response, 201, createBuffetSaleRecord(body));
+    return;
+  }
+
+  const buffetVoidMatch = /^\/api\/buffet\/sales\/([^/]+)\/void$/.exec(pathname);
+  if (buffetVoidMatch) {
+    sendJson(response, 200, voidBuffetSaleRecord(routeId(buffetVoidMatch[1]), body));
+    return;
+  }
   if (pathname === "/api/agents") {
     const result = agentService.registerAgentRecord(body);
     sendJson(response, body.force === true ? 200 : 201, result);
@@ -4557,6 +5463,17 @@ export {
   gamesAnalytics,
   updateReservationGamesRecord,
   dataVersion,
+  argentinaDateISO,
+  suggestedPriceArs,
+  listBuffetProducts,
+  buffetProductById,
+  createBuffetProductRecord,
+  updateBuffetProductRecord,
+  adjustBuffetStockRecord,
+  listBuffetSales,
+  createBuffetSaleRecord,
+  voidBuffetSaleRecord,
+  buffetReport,
   closeAdminDb,
   HttpError,
   AgentError,

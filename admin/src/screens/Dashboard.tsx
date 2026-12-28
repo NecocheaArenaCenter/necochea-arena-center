@@ -1,6 +1,7 @@
 import { Fragment, useState, type ChangeEvent } from "react";
 import {
   ApiError,
+  fetchBuffetReport,
   fetchGamesAnalytics,
   fetchOverview,
   fetchPendingWelcomes,
@@ -14,10 +15,10 @@ import { OccupancyGrid, OccupancyLegend } from "../components/OccupancyGrid";
 import { Panel } from "../components/Panel";
 import { StatusBadge } from "../components/StatusBadge";
 import { WelcomePendingModal } from "../components/WelcomePendingModal";
-import { longDate, shortDate } from "../format";
+import { longDate, money, shortDate } from "../format";
 import { useApi } from "../useApi";
 import { useDataVersion } from "../useDataVersion";
-import type { ReservationRow, ReservationStatus } from "../types";
+import type { ReservationRow, ReservationStatus, Screen } from "../types";
 
 type StatusAction = { value: ReservationStatus; label: string };
 
@@ -101,7 +102,13 @@ function UpcomingStatusControl({
   );
 }
 
-export function Dashboard({ date }: { date: string }) {
+export function Dashboard({
+  date,
+  onNavigate,
+}: {
+  date: string;
+  onNavigate?: (screen: Screen) => void;
+}) {
   const [refreshToken, setRefreshToken] = useState(0);
   const [detailBox, setDetailBox] = useState<string | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
@@ -109,6 +116,11 @@ export function Dashboard({ date }: { date: string }) {
   const { data, loading, error } = useApi(() => fetchOverview(date), [date, refreshToken, dataTick]);
   const pending = useApi(fetchPendingWelcomes, [refreshToken, dataTick]);
   const gamesAnalytics = useApi(() => fetchGamesAnalytics(30), [refreshToken, dataTick]);
+  const buffet = useApi(() => fetchBuffetReport("today"), [refreshToken, dataTick]);
+  const buffetOut = buffet.data?.alerts.out_of_stock.length ?? 0;
+  const buffetLow = buffet.data?.alerts.low_stock.length ?? 0;
+  const buffetAlerts = buffetOut + buffetLow;
+  const buffetSales = buffet.data?.sales_count ?? 0;
 
   function refresh() {
     setRefreshToken((token) => token + 1);
@@ -141,6 +153,19 @@ export function Dashboard({ date }: { date: string }) {
               hint={pending.error ? "No se pudo leer" : "Enviar link por WhatsApp"}
               tone={(pending.data?.length ?? 0) > 0 ? "warn" : "default"}
               onClick={() => setWelcomeOpen(true)}
+            />
+            <KpiCard
+              label="Buffet · hoy"
+              value={buffetSales + (buffetSales === 1 ? " venta" : " ventas")}
+              hint={
+                buffet.data
+                  ? buffetOut + " sin stock · " + buffetLow + " stock bajo · " + money(buffet.data.revenue_ars) + " · ir a Buffet"
+                  : buffet.error
+                    ? "No se pudo leer"
+                    : "Cargando buffet..."
+              }
+              tone={buffetAlerts > 0 ? "warn" : "default"}
+              onClick={() => onNavigate?.("buffet")}
             />
           </div>
 

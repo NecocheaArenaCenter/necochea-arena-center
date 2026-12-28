@@ -581,7 +581,7 @@ describe("F41 admin calendar source wiring", () => {
     expect(app).toContain('calendar: { title: "Calendario"');
     expect(app).toContain('{screen === "calendar" ? <Calendar /> : null}');
     expect(app).toContain('const DATE_SCREENS: Screen[] = ["dashboard", "reservations", "boxes"];');
-    expect(app).toContain('{screen === "dashboard" ? <Dashboard date={date} /> : null}');
+    expect(app).toContain('{screen === "dashboard" ? <Dashboard date={date} onNavigate={setScreen} /> : null}');
     expect(app).toContain('{screen === "reservations" ? (');
     expect(app).toContain('{screen === "boxes" ? <Boxes date={date} /> : null}');
 

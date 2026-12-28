@@ -3751,3 +3751,217 @@ button.occ:focus-visible {
     width: 100%;
   }
 }
+
+/* F43: Buffet MVP */
+.chip--danger {
+  color: var(--red);
+  border-color: rgba(255, 129, 119, 0.35);
+  background: rgba(255, 129, 119, 0.08);
+}
+.buffet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.buffet-toolbar .panel__note {
+  margin: 0;
+}
+.buffet-barcode {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.buffet-barcode .form-field {
+  flex: 1 1 auto;
+}
+.buffet-barcode .button {
+  flex: 0 0 auto;
+}
+.buffet-search {
+  margin-top: 12px;
+}
+.buffet-product-picker {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.buffet-product-picker__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.buffet-product-picker__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.buffet-product-picker__meta {
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.buffet-cart {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.buffet-cart__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--line);
+}
+.buffet-cart__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.buffet-cart__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.buffet-cart__qty {
+  min-width: 22px;
+  text-align: center;
+  font-weight: 650;
+}
+.buffet-checkout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.buffet-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.buffet-total strong {
+  font-size: 20px;
+}.buffet-sales {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.buffet-sale {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.buffet-sale--voided {
+  opacity: 0.65;
+  border-style: dashed;
+}
+.buffet-sale__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.buffet-sale__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.buffet-sale__time {
+  font-weight: 650;
+}
+.buffet-sale__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.buffet-sale__items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.buffet-sale__notes,
+.buffet-sale__void {
+  margin: 0;
+  width: 100%;
+  color: var(--dim);
+  font-size: 11.5px;
+}
+.buffet-alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.buffet-alert-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.buffet-suggested {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--accent);
+}
+.buffet-row--archived {
+  opacity: 0.6;
+}
+@media (max-width: 720px) {
+  .buffet-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .buffet-barcode {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .buffet-product-picker__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .buffet-sale__head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -7,7 +7,8 @@ export type Screen =
   | "content"
   | "users"
   | "closures"
-  | "messages";
+  | "messages"
+  | "buffet";
 
 export type ReservationStatus =
   | "pending_payment"
@@ -677,4 +678,137 @@ export interface ReservationMessagesPayload {
   registered_players: string[];
   guest_names: string[];
   messages: ReservationMessage[];
+}
+
+// F43: Buffet MVP
+
+export type BuffetStockStatus = "ok" | "low" | "over" | "out";
+
+export interface BuffetProduct {
+  id: string;
+  name: string;
+  category: string;
+  barcode: string | null;
+  unit: string | null;
+  cost_price_ars: number;
+  margin_percent: number;
+  sale_price_ars: number;
+  stock_quantity: number;
+  min_stock: number;
+  max_stock: number | null;
+  is_active: number;
+  created_at: string;
+  updated_at: string;
+  suggested_price_ars: number;
+  actual_margin_percent: number | null;
+  units_sold_30d: number;
+  avg_daily_sales: number;
+  days_cover: number | null;
+  stock_status: BuffetStockStatus;
+  suggested_purchase: number;
+}
+
+export interface BuffetProductInput {
+  name: string;
+  category?: string;
+  barcode?: string | null;
+  unit?: string | null;
+  cost_price_ars?: number;
+  margin_percent?: number;
+  sale_price_ars?: number;
+  min_stock?: number;
+  max_stock?: number | null;
+  initial_stock?: number;
+  is_active?: 0 | 1;
+}
+
+export type BuffetStockMode = "purchase" | "adjustment" | "waste";
+
+export interface BuffetStockInput {
+  mode: BuffetStockMode;
+  quantity?: number;
+  unit_cost_ars?: number;
+  new_stock?: number;
+  delta?: number;
+  reason?: string;
+}
+
+export interface BuffetStockMovement {
+  id: string;
+  product_id: string;
+  movement_type: "initial" | "purchase" | "sale" | "adjustment" | "waste" | "void_sale";
+  quantity_delta: number;
+  unit_cost_ars: number | null;
+  reason: string | null;
+  sale_id: string | null;
+  created_at: string;
+}
+
+export type BuffetPaymentMethod = "cash" | "transfer";
+export type BuffetSaleStatus = "completed" | "voided";
+
+export interface BuffetSaleItem {
+  id: string;
+  sale_id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit_price_ars: number;
+  unit_cost_ars: number;
+  subtotal_ars: number;
+  cost_subtotal_ars: number;
+}
+
+export interface BuffetSale {
+  id: string;
+  sold_at: string;
+  business_date: string;
+  total_ars: number;
+  payment_method: BuffetPaymentMethod;
+  notes: string | null;
+  status: BuffetSaleStatus;
+  voided_at: string | null;
+  void_reason: string | null;
+  created_at: string;
+  items: BuffetSaleItem[];
+}
+
+export interface BuffetSaleInput {
+  items: { product_id: string; quantity: number }[];
+  payment_method: BuffetPaymentMethod;
+  notes?: string;
+}
+
+export type BuffetReportPeriod = "today" | "month" | "30d";
+
+export interface BuffetTopProduct {
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  revenue_ars: number;
+  cost_ars: number;
+  profit_ars: number;
+}
+
+export interface BuffetReport {
+  period: BuffetReportPeriod | "custom";
+  from: string;
+  to: string;
+  business_date: string;
+  sales_count: number;
+  revenue_ars: number;
+  cost_ars: number;
+  gross_profit_ars: number;
+  top_products: BuffetTopProduct[];
+  inventory: {
+    active_products: number;
+    value_cost_ars: number;
+    value_sale_ars: number;
+  };
+  alerts: {
+    out_of_stock: BuffetProduct[];
+    low_stock: BuffetProduct[];
+    overstock: BuffetProduct[];
+  };
+  suggested_purchases: BuffetProduct[];
 }

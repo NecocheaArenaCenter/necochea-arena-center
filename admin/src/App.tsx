@@ -1,5 +1,6 @@
 import { fetchHealth } from "./api";
 import { Boxes } from "./screens/Boxes";
+import { Buffet } from "./screens/Buffet";
 import { Calendar } from "./screens/Calendar";
 import { Closures } from "./screens/Closures";
 import { Content } from "./screens/Content";
@@ -24,6 +25,7 @@ const NAV: { id: Screen; label: string; icon: string; soon?: boolean }[] = [
   { id: "users", label: "Usuarios", icon: "users" },
   { id: "messages", label: "Mensajes", icon: "content" },
   { id: "closures", label: "Cierres", icon: "closures" },
+  { id: "buffet", label: "Buffet", icon: "buffet" },
 ];
 
 const TITLES: Record<Screen, { title: string; subtitle: string }> = {
@@ -36,6 +38,7 @@ const TITLES: Record<Screen, { title: string; subtitle: string }> = {
   users: { title: "Usuarios", subtitle: "Perfiles registrados y demo" },
   messages: { title: "Mensajes", subtitle: "Catálogo de plantillas de WhatsApp" },
   closures: { title: "Cierres", subtitle: "Cierre diario y mensual · ingresos, gastos y neto" },
+  buffet: { title: "Buffet", subtitle: "Venta rápida, productos, stock y reportes · separado de Cierres" },
 };
 
 const DATE_SCREENS: Screen[] = ["dashboard", "reservations", "boxes"];
@@ -99,6 +102,14 @@ function NavIcon({ name }: { name: string }) {
       <svg {...common}>
         <path d="M2 13V3M2 13h12" />
         <path d="M5 11l2.5-3 2 1.6L13 5" />
+      </svg>
+    );
+  }
+  if (name === "buffet") {
+    return (
+      <svg {...common}>
+        <path d="M3 5h10l-1 7H4z" />
+        <path d="M6 5V3.5h4V5M5 14h6" />
       </svg>
     );
   }
@@ -203,7 +214,7 @@ export function App() {
         </header>
 
         <div className="content">
-          {screen === "dashboard" ? <Dashboard date={date} /> : null}
+          {screen === "dashboard" ? <Dashboard date={date} onNavigate={setScreen} /> : null}
           {screen === "reservations" ? (
             <Reservations date={date} onToday={() => setDate(todayISO())} />
           ) : null}
@@ -214,6 +225,7 @@ export function App() {
           {screen === "users" ? <Users /> : null}
           {screen === "messages" ? <Mensajes /> : null}
           {screen === "closures" ? <Closures /> : null}
+          {screen === "buffet" ? <Buffet /> : null}
         </div>
 
         <footer className="app-footer">

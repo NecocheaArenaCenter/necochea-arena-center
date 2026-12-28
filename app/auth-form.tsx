@@ -75,6 +75,9 @@ export default function AuthForm({
                   type="text"
                   placeholder="tu_nick"
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   minLength={3}
                   maxLength={24}
                   pattern="[A-Za-z0-9_]{3,24}"
@@ -131,6 +134,9 @@ export default function AuthForm({
                   type="email"
                   placeholder="nombre@correo.com"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   maxLength={254}
                   required
                 />
@@ -144,6 +150,9 @@ export default function AuthForm({
                 type="text"
                 placeholder="Tu nick o correo"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 maxLength={254}
                 required
               />

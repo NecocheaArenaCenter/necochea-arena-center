@@ -58,7 +58,14 @@ function EyeOffIcon() {
  * remounted: only its `type` attribute changes, so value and form state stay
  * intact. The caret/selection is captured before toggling and restored after.
  */
-export function PasswordInput({ id, className, ...props }: PasswordInputProps) {
+export function PasswordInput({
+  id,
+  className,
+  autoCapitalize = "none",
+  autoCorrect = "off",
+  spellCheck = false,
+  ...props
+}: PasswordInputProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const [visible, setVisible] = useState(false);
@@ -94,6 +101,9 @@ export function PasswordInput({ id, className, ...props }: PasswordInputProps) {
     <span className="password-input">
       <input
         {...props}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        spellCheck={spellCheck}
         ref={inputRef}
         id={inputId}
         type={visible ? "text" : "password"}

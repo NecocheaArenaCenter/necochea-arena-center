@@ -27,6 +27,11 @@ import { allocateBoxes } from "@/lib/reservations/allocation.mjs";
 import { clampTeamSize } from "@/lib/booking/team-size";
 import { filterTeammateOptions } from "@/lib/booking/teammate-options";
 import {
+  filterVisibleSlots,
+  getSiteNowParts,
+  isSlotVisible,
+} from "@/lib/booking/visible-slots";
+import {
   clearLatestTeamSelection,
   consumeLatestTeamSelection,
   subscribeTeamSelection,
@@ -391,11 +396,86 @@ export default function BookingCalendar({
   const [confirmedReservation, setConfirmedReservation] =
     useState<PublicReservationDetails | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [siteNow, setSiteNow] = useState<Date | null>(null);
+  const [slotNotice, setSlotNotice] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const formRef = useRef<HTMLElement>(null);
+  const selectedDateRef = useRef<string | null>(null);
+  const selectedBoxRef = useRef<SelectedBox | null>(null);
   const isDayOpen = Boolean(selectedDate);
+  const siteNowParts = siteNow ? getSiteNowParts(siteNow) : null;
+  const effectiveToday = siteNowParts ? siteNowParts.date : today;
+
+  const timeSlots = useMemo(
+    () =>
+      Array.from(
+        {
+          length: Math.floor(
+            (toMinutes(closingTime) - toMinutes(openingTime)) / slotDurationMinutes
+          ),
+        },
+        (_, index) => {
+          const start = toMinutes(openingTime) + index * slotDurationMinutes;
+          return { start: toTime(start), end: toTime(start + slotDurationMinutes) };
+        }
+      ),
+    [closingTime, openingTime, slotDurationMinutes]
+  );
+
+  // Keep the latest selection reachable from the clock callback without
+  // re-arming the interval on every selection change.
+  useEffect(() => {
+    selectedDateRef.current = selectedDate;
+    selectedBoxRef.current = selectedBox;
+  }, [selectedDate, selectedBox]);
+
+  // Keep Argentina "now" client-side only: null until mounted so SSR markup
+  // and hydration match. Refresh on a short interval and when the tab returns.
+  // If the clock advances (or the day changes) and the selected slot is no
+  // longer visible, clear the selection and form error so nothing stale submits.
+  useEffect(() => {
+    const updateSiteNow = () => {
+      const nextNow = new Date();
+      const nowParts = getSiteNowParts(nextNow);
+      setSiteNow(nextNow);
+
+      const date = selectedDateRef.current;
+      if (!date) return;
+      if (!canViewPastDays && date < nowParts.date) {
+        setSelectedDate(null);
+        setSelectedBox(null);
+        setSelectedGameIds([]);
+        setConfirmedReservation(null);
+        setFormError(null);
+        setSlotNotice(null);
+        return;
+      }
+      const box = selectedBoxRef.current;
+      if (!box) return;
+      const stillVisible = filterVisibleSlots(timeSlots, date, {
+        now: nextNow,
+        slotDurationMinutes,
+      }).some((slot) => slot.start === box.startTime);
+      if (stillVisible) return;
+      setSelectedBox(null);
+      setFormError(null);
+      setSlotNotice("El turno seleccionado ya no está disponible. Elegí otro horario.");
+    };
+    updateSiteNow();
+    const intervalId = window.setInterval(updateSiteNow, 30_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") updateSiteNow();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", updateSiteNow);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", updateSiteNow);
+    };
+  }, [canViewPastDays, slotDurationMinutes, timeSlots]);
 
   useEffect(() => {
     const applySelection = (count: number) => {
@@ -480,7 +560,8 @@ export default function BookingCalendar({
   const monthYear = visibleMonth.getFullYear();
   const monthIndex = visibleMonth.getMonth();
   const monthStart = new Date(monthYear, monthIndex, 1);
-  const currentMonthStart = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1);
+  const [effectiveTodayYear, effectiveTodayMonth] = effectiveToday.split("-").map(Number);
+  const currentMonthStart = new Date(effectiveTodayYear, effectiveTodayMonth - 1, 1);
   const canGoToPreviousMonth = canViewPastDays || monthStart > currentMonthStart;
   const monthLabel = new Intl.DateTimeFormat("es-AR", {
     month: "long",
@@ -554,17 +635,16 @@ export default function BookingCalendar({
     if (next < playerCount) updatePlayerCount(next);
   }, [allocationResult, playerCount]);
 
-  const timeSlots = Array.from(
-    {
-      length: Math.floor(
-        (toMinutes(closingTime) - toMinutes(openingTime)) / slotDurationMinutes
-      ),
-    },
-    (_, index) => {
-      const start = toMinutes(openingTime) + index * slotDurationMinutes;
-      return { start: toTime(start), end: toTime(start + slotDurationMinutes) };
-    }
-  );
+  // Today's already-ended slots are hidden in Argentina time; past and future
+  // dates keep all slots (admin can review historical days).
+  const visibleTimeSlots = useMemo(() => {
+    if (!selectedDate) return [];
+    if (!siteNow) return timeSlots;
+    return filterVisibleSlots(timeSlots, selectedDate, {
+      now: siteNow,
+      slotDurationMinutes,
+    });
+  }, [selectedDate, siteNow, slotDurationMinutes, timeSlots]);
 
   function getDaySummary(date: string) {
     const dayReservations = reservations.filter(
@@ -591,6 +671,7 @@ export default function BookingCalendar({
     setSelectedBox(null);
     setConfirmedReservation(null);
     setFormError(null);
+    setSlotNotice(null);
   }
 
   function closeDay() {
@@ -599,10 +680,29 @@ export default function BookingCalendar({
     setSelectedGameIds([]);
     setConfirmedReservation(null);
     setFormError(null);
+    setSlotNotice(null);
   }
 
   function openReservation(boxId: string, startTime: string) {
-    if (!selectedDate || selectedDate < today) return;
+    if (!selectedDate || selectedDate < effectiveToday) {
+      setSlotNotice("No se pueden reservar turnos de fechas pasadas.");
+      return;
+    }
+    const currentNow = new Date();
+    const slotStillVisible =
+      isSlotVisible(startTime, selectedDate, {
+        now: currentNow,
+        slotDurationMinutes,
+      }) &&
+      visibleTimeSlots.some((slot) => slot.start === startTime);
+    if (!slotStillVisible) {
+      setSiteNow(currentNow);
+      setSelectedBox(null);
+      setFormError(null);
+      setSlotNotice("Ese turno ya no está disponible. Elegí un horario vigente.");
+      return;
+    }
+    setSlotNotice(null);
     setSelectedBox({ boxId, startTime });
     const currentCount = clampTeamSize(playerCount);
     setPlayerCount(currentCount);
@@ -644,6 +744,21 @@ export default function BookingCalendar({
     event.preventDefault();
     if (isSubmitting) return;
     if (!selectedDate || !selectedBox || !selectedTier) return;
+
+    const submitNow = new Date();
+    if (
+      selectedDate < effectiveToday ||
+      !isSlotVisible(selectedBox.startTime, selectedDate, {
+        now: submitNow,
+        slotDurationMinutes,
+      })
+    ) {
+      setSiteNow(submitNow);
+      setSelectedBox(null);
+      setFormError(null);
+      setSlotNotice("Ese turno ya no está disponible. Elegí un horario vigente.");
+      return;
+    }
 
     if (!viewer) {
       setFormError("Iniciá sesión para confirmar tu reserva.");
@@ -767,13 +882,13 @@ export default function BookingCalendar({
               }
 
               const date = `${monthYear}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-              const isPast = date < today;
+              const isPast = date < effectiveToday;
               if (isPast && !canViewPastDays) {
                 return <span className="booking-month__empty" key={date} aria-hidden="true" />;
               }
 
               const occupiedBoxes = getDaySummary(date);
-              const isToday = date === today;
+              const isToday = date === effectiveToday;
 
               return (
                 <button
@@ -1065,8 +1180,21 @@ export default function BookingCalendar({
             Cada turno dura una hora. Los equipos ocupan una PC por integrante.
           </p>
 
+          {slotNotice ? (
+            <p className="booking-feedback booking-feedback--error booking-day__notice" role="alert">
+              {slotNotice}
+            </p>
+          ) : null}
+
+          {visibleTimeSlots.length === 0 ? (
+            <p className="booking-day__empty" role="status">
+              {selectedDate === effectiveToday
+                ? "No quedan turnos disponibles para hoy."
+                : "No hay turnos disponibles para esta fecha."}
+            </p>
+          ) : (
           <div className="booking-day__slots">
-            {timeSlots.map(({ start, end }) => {
+            {visibleTimeSlots.map(({ start, end }) => {
               const slotStates = boxes.map((box) =>
                 getBoxState(
                   selectedDate,
@@ -1114,7 +1242,7 @@ export default function BookingCalendar({
                                 : `PC ${box.id}: ${boxStateLabels[state]}`;
                               const isSelected = selectedBox?.boxId === box.id &&
                                 selectedBox.startTime === start;
-                              const isPastDate = selectedDate < today;
+                              const isPastDate = selectedDate < effectiveToday;
 
                               return (
                                 <button
@@ -1139,6 +1267,7 @@ export default function BookingCalendar({
               );
             })}
           </div>
+          )}
 
             </div>
           </section>

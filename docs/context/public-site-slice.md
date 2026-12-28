@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-17
+last_updated: 2026-12-28
 status: active
 description: Mapa del sitio público de NAC y sus secciones responsivas.
 tags: [slice, generality, frontend, landing, catalog]
-version: 1.6
+version: 1.7
 ---
 
 # Public Site — Slice Generalities
@@ -32,6 +32,7 @@ visualmente al sitio, pero su lógica vive en el slice de cuentas.
   equipo, sincronizan la URL y desplazan a `#calendario`.
 - `lib/booking/teammate-options.ts` — filtro del autocompletado de invitados por nick
   (insensible a mayúsculas), sin nombres completos.
+- `lib/booking/visible-slots.ts` — helper puro que oculta los turnos ya terminados de hoy en `America/Argentina/Buenos_Aires` (con `now` inyectable): conserva el turno en curso hasta su hora de fin, devuelve todos los turnos para fechas futuras y pasadas (historial admin), y soporta duraciones de turno distintas de 60 minutos.
 - `app/booking-team-selection.ts` — store de módulo para la selección de equipo entre las tarjetas
   de precio y el calendario, con acotado 1–6 y armado de la URL `?team=N#calendario`.
 - `app/game-catalog.tsx` - selección interactiva de plataforma, fichas y ancla `#catalogo`.
@@ -58,7 +59,7 @@ de favoritos: los favoritos siguen en las tarjetas y en la ficha modal (`GameDet
 usuario autenticado puede alternarlos con persistencia compartida entre tarjetas y ficha. El
 carrusel de favoritos de la cuenta (`app/cuenta/...`) es independiente del Home. El calendario del
 cliente muestra un mes a la vez; al seleccionar un día, renderiza los turnos desde la hora de
-apertura hasta el cierre y muestra la disponibilidad persistida. Al enviar el formulario, un usuario con sesión verificada crea una
+apertura hasta el cierre y muestra la disponibilidad persistida. Para la fecha de hoy se ocultan los turnos cuyo horario de fin ya pasó según la hora de Argentina (`America/Argentina/Buenos_Aires`, `lib/booking/visible-slots.ts`): el turno en curso sigue visible hasta su fin (por ejemplo, a las 13:00 se ve 13:00–14:00 y a las 14:00 se oculta), los turnos de fechas futuras se muestran todos y los de fechas pasadas se muestran completos para el historial admin. El cliente calcula `now` recién después de montar (sin desajuste de hidratación), lo actualiza cada 30 segundos y al volver a la pestaña o recibir foco, limpia la selección si el turno elegido deja de estar visible y bloquea el envío de turnos ocultos o pasados. Si hoy no quedan turnos visibles, el diálogo muestra `No quedan turnos disponibles para hoy.` en lugar de una grilla vacía. Al enviar el formulario, un usuario con sesión verificada crea una
 reserva real por transferencia: el organizador es el perfil de la sesión, los invitados se resuelven
 en el servidor a perfiles reales (`is_demo = 0`) y las PCs definitivas las asigna el servicio. La
 reserva nace `pending_payment` y bloquea sus franjas; el panel de éxito muestra estado, fecha y
@@ -89,6 +90,7 @@ historial. Un enlace directo `?team=N` sigue inicializando la cantidad inicial v
 ## Conventions of this slice
 
 - Conservar navegación por anclas y jerarquía de secciones en escritorio y celular.
+- El calendario público nunca muestra turnos terminados del día actual: usar `lib/booking/visible-slots.ts` con la zona `America/Argentina/Buenos_Aires` y un `now` explícito en pruebas; el turno en curso permanece visible hasta su hora de fin y las fechas pasadas quedan completas solo como historial admin. Los turnos ocultos no se renderizan ni se pueden seleccionar/enviar; el backend de disponibilidad y creación de reservas no cambia.
 - La sección Juegos mantiene el orden aviso «Antes de venir» (`game-platform-notice`) →
   catálogo por plataforma (`#catalogo`) → invitación (`game-catalog-invite`); no hay carrusel
   público de favoritos. Los favoritos viven en las tarjetas y la ficha (`GameDetailDialog`), y el

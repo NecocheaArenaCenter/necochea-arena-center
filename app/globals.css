@@ -3562,6 +3562,21 @@ a {
   line-height: 1.5;
 }
 
+.booking-day__empty {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px dashed rgba(197, 244, 103, 0.35);
+  background: rgba(197, 244, 103, 0.06);
+  color: #d7f7a1;
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.booking-day__notice {
+  margin: 0 0 10px;
+}
+
 .booking-day__slots {
   max-height: 550px;
   display: grid;

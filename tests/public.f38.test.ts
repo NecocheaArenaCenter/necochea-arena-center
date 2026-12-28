@@ -351,3 +351,107 @@ describe("F38 public reservation games_played and profile history", () => {
     expect(css.includes(".games-played-empty")).toBe(true);
   });
 });
+
+describe("F39 type-to-filter invite autocomplete", () => {
+  it("matches usernames containing the typed text case-insensitively and trims whitespace", () => {
+    const options = [
+      { id: "1", username: "flor_ana" },
+      { id: "2", username: "pablo_flow" },
+      { id: "3", username: "maria" },
+    ];
+
+    expect(filterTeammateOptions(options, "flo", []).map((o) => o.username)).toEqual([
+      "flor_ana",
+      "pablo_flow",
+    ]);
+    expect(filterTeammateOptions(options, "FLO", []).map((o) => o.username)).toEqual([
+      "flor_ana",
+      "pablo_flow",
+    ]);
+    expect(filterTeammateOptions(options, "  flo  ", []).map((o) => o.username)).toEqual([
+      "flor_ana",
+      "pablo_flow",
+    ]);
+    expect(filterTeammateOptions(options, "flo", ["FLOR_ANA"]).map((o) => o.username)).toEqual([
+      "pablo_flow",
+    ]);
+  });
+
+  it("never opens the public list on focus and gates it on a non-empty trimmed query", () => {
+    const calendar = readSource("app/booking-calendar.tsx");
+    const start = calendar.indexOf("function TeammateAutocomplete(");
+    const end = calendar.indexOf("export default function BookingCalendar");
+    const autocomplete = calendar.slice(start, end);
+
+    expect(autocomplete.includes("onFocus")).toBe(false);
+    expect(autocomplete.includes("debouncedQuery")).toBe(false);
+    expect(autocomplete.includes("const showList = open && query.trim().length > 0 && value.trim().length > 0;")).toBe(true);
+    expect(autocomplete.includes("setOpen(nextValue.trim().length > 0)")).toBe(true);
+    expect(autocomplete.includes("setOpen(false)")).toBe(true);
+    expect(autocomplete.includes("Sin coincidencias.")).toBe(true);
+    expect(autocomplete.includes("filterTeammateOptions(options, query, exclude)")).toBe(true);
+    expect(autocomplete.includes("aria-expanded={showList}")).toBe(true);
+    expect(autocomplete.includes("aria-controls={listId}")).toBe(true);
+    expect(autocomplete.includes('aria-autocomplete="list"')).toBe(true);
+    expect(autocomplete.includes("aria-activedescendant")).toBe(true);
+
+    // Keyboard, mouse and IME wiring stays in place.
+    expect(autocomplete.includes('event.key === "ArrowDown"')).toBe(true);
+    expect(autocomplete.includes('event.key === "ArrowUp"')).toBe(true);
+    expect(autocomplete.includes('event.key === "Enter"')).toBe(true);
+    expect(autocomplete.includes('event.key === "Escape"')).toBe(true);
+    expect(autocomplete.includes("onMouseDown={(event) => event.preventDefault()}")).toBe(true);
+    expect(autocomplete.includes("onClick={() => commit(option)}")).toBe(true);
+    expect(autocomplete.includes("onCompositionStart")).toBe(true);
+    expect(autocomplete.includes("onCompositionEnd")).toBe(true);
+    expect(autocomplete.includes("isComposing")).toBe(true);
+    expect(autocomplete.includes("booking-autocomplete__clear")).toBe(true);
+  });
+
+  it("closes and clears the filter after selecting an option so refocus stays closed", () => {
+    const calendar = readSource("app/booking-calendar.tsx");
+    const start = calendar.indexOf("function TeammateAutocomplete(");
+    const end = calendar.indexOf("export default function BookingCalendar");
+    const autocomplete = calendar.slice(start, end);
+    const commitStart = autocomplete.indexOf("function commit(option: PlayerOption)");
+    const commitEnd = autocomplete.indexOf("function clear()");
+    const commit = autocomplete.slice(commitStart, commitEnd);
+
+    expect(commit.includes("onChange(option.username);")).toBe(true);
+    expect(commit.includes('setQuery("");')).toBe(true);
+    expect(commit.includes("setOpen(false);")).toBe(true);
+    expect(commit.includes("setHighlighted(0);")).toBe(true);
+
+    // ArrowDown must not reopen the list without a typed query.
+    const keyStart = autocomplete.indexOf("function handleKeyDown");
+    const keyEnd = autocomplete.indexOf("\n  return (", keyStart);
+    const keyboard = autocomplete.slice(keyStart, keyEnd);
+    expect(keyboard.includes("if (query.trim().length === 0) return;")).toBe(true);
+  });
+
+  it("gates the admin autocomplete on typing while keeping full-name search and display", () => {
+    const admin = readSource("admin/src/components/UserAutocomplete.tsx");
+    expect(admin.includes("onFocus")).toBe(false);
+    expect(admin.includes("const showList = open && query.trim().length > 0;")).toBe(true);
+    expect(admin.includes("setOpen(nextText.trim().length > 0)")).toBe(true);
+    expect(admin.includes("Sin coincidencias.")).toBe(true);
+    expect(admin.includes("profile.full_name")).toBe(true);
+    expect(admin.includes("autocomplete__name")).toBe(true);
+    expect(
+      admin.includes("username.includes(needle) || profile.full_name.toLowerCase().includes(needle)")
+    ).toBe(true);
+    expect(admin.includes("aria-expanded={showList}")).toBe(true);
+    expect(admin.includes("aria-controls=")).toBe(true);
+    expect(admin.includes("onMouseDown={(event) => event.preventDefault()}")).toBe(true);
+    expect(admin.includes("onClick={() => commit(profile)}")).toBe(true);
+    expect(admin.includes("onCompositionStart")).toBe(true);
+    expect(admin.includes("onCompositionEnd")).toBe(true);
+    expect(admin.includes("isComposing")).toBe(true);
+    const commitStart = admin.indexOf("function commit(profile: Profile)");
+    const commitEnd = admin.indexOf("function clear()");
+    const commit = admin.slice(commitStart, commitEnd);
+    expect(commit.includes('setQuery("");')).toBe(true);
+    expect(commit.includes("setOpen(false);")).toBe(true);
+    expect(commit.includes("onChange(profile.username);")).toBe(true);
+  });
+});

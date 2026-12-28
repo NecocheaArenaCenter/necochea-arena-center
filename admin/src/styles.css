@@ -3424,3 +3424,50 @@ button.occ:focus-visible {
   flex: 1 1 200px;
   min-width: 0;
 }
+
+/* F39 password visibility toggle */
+.password-input {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.password-input .password-input__field {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.password-input__toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.password-input__toggle:hover {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.password-input__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  color: var(--fg);
+}
+
+.password-input__toggle svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}

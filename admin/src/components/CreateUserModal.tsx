@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ApiError, createUser } from "../api";
 import type { Profile } from "../types";
 import { Modal } from "./Modal";
+import { PasswordInput } from "./PasswordInput";
 
 export function CreateUserModal({
   onClose,
@@ -166,8 +167,7 @@ export function CreateUserModal({
         </div>
         <label className="form-field">
           <span className="form-field__label">Contraseña inicial</span>
-          <input
-            type="password"
+          <PasswordInput
             value={password}
             minLength={8}
             maxLength={128}

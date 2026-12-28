@@ -282,7 +282,9 @@ describe("F13 UI and stale-route safeguards", () => {
     const source = readSource("admin/src/components/CreateUserModal.tsx");
     expect(source.includes("confirmPassword")).toBe(false);
     expect(source.includes("Repetir contraseña")).toBe(false);
-    expect(source.includes('type="password"')).toBe(true);
+    expect(source.includes('type="password"')).toBe(false);
+    expect(source.includes("PasswordInput")).toBe(true);
+    expect(source.includes('from "./PasswordInput"')).toBe(true);
   });
 
   it("adds Cerrar sesión to the logged-in header dropdown", () => {

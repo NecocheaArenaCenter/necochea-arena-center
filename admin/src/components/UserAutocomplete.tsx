@@ -24,28 +24,19 @@ export function UserAutocomplete({
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
-  const [debouncedQuery, setDebouncedQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const composingRef = useRef(false);
 
   useEffect(() => {
     setText(value);
   }, [value]);
 
   useEffect(() => {
-    const handle = window.setTimeout(() => setDebouncedQuery(query), 150);
-    return () => window.clearTimeout(handle);
-  }, [query]);
-
-  useEffect(() => {
-    setHighlighted(0);
-  }, [debouncedQuery, open]);
-
-
-  useEffect(() => {
     if (!open) return;
     function handlePointerDown(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
+        setQuery("");
         setText(value);
       }
     }
@@ -59,7 +50,7 @@ export function UserAutocomplete({
   );
 
   const matches = useMemo(() => {
-    const needle = debouncedQuery.trim().toLowerCase();
+    const needle = query.trim().toLowerCase();
     return profiles
       .filter((profile) => {
         const username = profile.username.toLowerCase();
@@ -71,9 +62,10 @@ export function UserAutocomplete({
         );
       })
       .slice(0, 8);
-  }, [profiles, debouncedQuery, excludeSet, value]);
+  }, [profiles, query, excludeSet, value]);
 
   const matchesLength = matches.length;
+  const showList = open && query.trim().length > 0;
 
   const selectedProfile = useMemo(
     () =>
@@ -82,10 +74,18 @@ export function UserAutocomplete({
     [profiles, value]
   );
 
+  function applyTypedText(nextText: string) {
+    setText(nextText);
+    setQuery(nextText);
+    setOpen(nextText.trim().length > 0);
+    setHighlighted(0);
+  }
+
   function commit(profile: Profile) {
     setText(profile.username);
     setQuery("");
     setOpen(false);
+    setHighlighted(0);
     onChange(profile.username);
   }
 
@@ -93,15 +93,18 @@ export function UserAutocomplete({
     setText("");
     setQuery("");
     setOpen(false);
+    setHighlighted(0);
     onChange("");
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || composingRef.current) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      if (query.trim().length === 0) return;
       if (!open) {
         setOpen(true);
-        setQuery("");
+        setHighlighted(0);
         return;
       }
       setHighlighted((index) => Math.min(index + 1, Math.max(matchesLength - 1, 0)));
@@ -112,13 +115,14 @@ export function UserAutocomplete({
       setHighlighted((index) => Math.max(index - 1, 0));
       return;
     }
-    if (event.key === "Enter" && open && matches[highlighted]) {
+    if (event.key === "Enter" && showList && matches[highlighted]) {
       event.preventDefault();
       commit(matches[highlighted]);
       return;
     }
     if (event.key === "Escape") {
       setOpen(false);
+      setQuery("");
       setText(value);
     }
   }
@@ -131,20 +135,29 @@ export function UserAutocomplete({
           id={id}
           type="text"
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={showList}
           aria-controls={`${id}-listbox`}
           aria-autocomplete="list"
           autoComplete="off"
           value={text}
           placeholder={placeholder ?? "Buscá un usuario..."}
-          onFocus={() => {
-            setOpen(true);
-            setQuery("");
+          onCompositionStart={() => {
+            composingRef.current = true;
+            setOpen(false);
+          }}
+          onCompositionEnd={(event) => {
+            composingRef.current = false;
+            applyTypedText(event.currentTarget.value);
           }}
           onChange={(event) => {
-            setText(event.target.value);
-            setQuery(event.target.value);
-            setOpen(true);
+            const nextText = event.target.value;
+            if (composingRef.current) {
+              setText(nextText);
+              setQuery(nextText);
+              setOpen(false);
+              return;
+            }
+            applyTypedText(nextText);
           }}
           onKeyDown={handleKeyDown}
           aria-invalid={error ? true : undefined}
@@ -160,7 +173,7 @@ export function UserAutocomplete({
           </button>
         ) : null}
       </div>
-      {open ? (
+      {showList ? (
         matches.length > 0 ? (
           <ul className="autocomplete__list" role="listbox" id={`${id}-listbox`}>
             {matches.map((profile, index) => (
@@ -183,9 +196,9 @@ export function UserAutocomplete({
               </li>
             ))}
           </ul>
-        ) : profiles.length > 0 ? (
+        ) : (
           <span className="form-hint">Sin coincidencias.</span>
-        ) : null
+        )
       ) : null}
       {selectedProfile ? (
         <span className="form-hint">

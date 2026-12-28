@@ -199,18 +199,14 @@ function TeammateAutocomplete({
   required,
   onChange,
 }: TeammateAutocompleteProps) {
+  // `query` holds the text the user is actively typing. It stays empty after a
+  // selection so refocusing a field with a chosen username never opens the list.
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
-  const [debouncedQuery, setDebouncedQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
+  const composingRef = useRef(false);
   const listId = `${id}-listbox`;
-
-  // Debounce the filter text. The timeout callback (not the effect body) updates state.
-  useEffect(() => {
-    const handle = window.setTimeout(() => setDebouncedQuery(query), 150);
-    return () => window.clearTimeout(handle);
-  }, [query]);
 
   useEffect(() => {
     if (!open) return;
@@ -224,16 +220,22 @@ function TeammateAutocomplete({
   }, [open]);
 
   const matches = useMemo(
-    () => filterTeammateOptions(options, debouncedQuery, exclude),
-    [options, debouncedQuery, exclude]
+    () => filterTeammateOptions(options, query, exclude),
+    [options, query, exclude]
   );
 
+  const showList = open && query.trim().length > 0 && value.trim().length > 0;
   const activeIndex = matches.length === 0 ? -1 : Math.min(highlighted, matches.length - 1);
+
+  function applyTypedText(nextValue: string) {
+    setQuery(nextValue);
+    setOpen(nextValue.trim().length > 0);
+    setHighlighted(0);
+  }
 
   function commit(option: PlayerOption) {
     onChange(option.username);
-    setQuery(option.username);
-    setDebouncedQuery(option.username);
+    setQuery("");
     setOpen(false);
     setHighlighted(0);
   }
@@ -241,14 +243,15 @@ function TeammateAutocomplete({
   function clear() {
     onChange("");
     setQuery("");
-    setDebouncedQuery("");
     setOpen(false);
     setHighlighted(0);
   }
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || composingRef.current) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      if (query.trim().length === 0) return;
       if (!open) {
         setOpen(true);
         setHighlighted(0);
@@ -262,7 +265,7 @@ function TeammateAutocomplete({
       setHighlighted((index) => Math.max(index - 1, 0));
       return;
     }
-    if (event.key === "Enter" && open && activeIndex >= 0 && matches[activeIndex]) {
+    if (event.key === "Enter" && showList && activeIndex >= 0 && matches[activeIndex]) {
       event.preventDefault();
       commit(matches[activeIndex]);
       return;
@@ -280,28 +283,33 @@ function TeammateAutocomplete({
           id={id}
           type="text"
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={showList}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={
-            open && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined
+            showList && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined
           }
           autoComplete="off"
           value={value}
           required={required}
           placeholder={placeholder ?? "Escribí el nick registrado"}
-          onFocus={() => {
-            setOpen(true);
-            setQuery("");
-            setDebouncedQuery("");
-            setHighlighted(0);
+          onCompositionStart={() => {
+            composingRef.current = true;
+            setOpen(false);
+          }}
+          onCompositionEnd={(event) => {
+            composingRef.current = false;
+            applyTypedText(event.currentTarget.value);
           }}
           onChange={(event) => {
             const nextValue = event.target.value;
             onChange(nextValue);
-            setQuery(nextValue);
-            setOpen(true);
-            setHighlighted(0);
+            if (composingRef.current) {
+              setQuery(nextValue);
+              setOpen(false);
+              return;
+            }
+            applyTypedText(nextValue);
           }}
           onKeyDown={handleKeyDown}
         />
@@ -315,7 +323,7 @@ function TeammateAutocomplete({
             ×
           </button>
         ) : null}
-        {open && (matches.length > 0 || debouncedQuery.trim().length > 0) ? (
+        {showList ? (
           <ul className="booking-autocomplete__list" role="listbox" id={listId}>
             {matches.length === 0 ? (
               <li className="booking-autocomplete__empty" role="presentation">

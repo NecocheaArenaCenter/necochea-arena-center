@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { changePasswordAction, type PasswordFormState } from "@/app/cuenta/actions";
+import PasswordInput from "@/app/password-input";
 
 type ChangePasswordFormProps = {
   onCancel: () => void;
@@ -18,9 +19,8 @@ export default function ChangePasswordForm({ onCancel }: ChangePasswordFormProps
       <div className="profile-form__grid">
         <label className="profile-field profile-field--wide">
           Contraseña actual
-          <input
+          <PasswordInput
             name="current_password"
-            type="password"
             autoComplete="current-password"
             maxLength={128}
             required
@@ -33,9 +33,8 @@ export default function ChangePasswordForm({ onCancel }: ChangePasswordFormProps
 
         <label className="profile-field">
           Contraseña nueva
-          <input
+          <PasswordInput
             name="new_password"
-            type="password"
             autoComplete="new-password"
             minLength={8}
             maxLength={128}
@@ -50,9 +49,8 @@ export default function ChangePasswordForm({ onCancel }: ChangePasswordFormProps
 
         <label className="profile-field">
           Repetir contraseña nueva
-          <input
+          <PasswordInput
             name="repeat_password"
-            type="password"
             autoComplete="new-password"
             minLength={8}
             maxLength={128}

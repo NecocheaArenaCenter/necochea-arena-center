@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useActionState } from "react";
 import { signInAction, signUpAction, type AuthFormState } from "@/app/auth/actions";
+import PasswordInput from "@/app/password-input";
 
 type AuthFormProps = {
   mode: "login" | "register";
@@ -150,9 +151,8 @@ export default function AuthForm({
           )}
           <label>
             Contraseña
-            <input
+            <PasswordInput
               name="password"
-              type="password"
               placeholder={isRegister ? "Al menos 8 caracteres" : "Tu contraseña"}
               autoComplete={isRegister ? "new-password" : "current-password"}
               minLength={isRegister ? 8 : undefined}

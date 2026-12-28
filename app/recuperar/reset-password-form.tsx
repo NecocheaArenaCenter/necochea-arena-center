@@ -5,6 +5,7 @@ import {
   completePasswordResetAction,
   type ResetPasswordState,
 } from "@/app/recuperar/actions";
+import PasswordInput from "@/app/password-input";
 
 const initialState: ResetPasswordState = {};
 
@@ -23,9 +24,8 @@ export default function ResetPasswordForm() {
       <div className="profile-form__grid">
         <label className="profile-field">
           Nueva contraseña
-          <input
+          <PasswordInput
             name="new_password"
-            type="password"
             autoComplete="new-password"
             minLength={8}
             maxLength={128}
@@ -42,9 +42,8 @@ export default function ResetPasswordForm() {
 
         <label className="profile-field">
           Repetir contraseña
-          <input
+          <PasswordInput
             name="repeat_password"
-            type="password"
             autoComplete="new-password"
             minLength={8}
             maxLength={128}

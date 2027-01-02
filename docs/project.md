@@ -1,9 +1,9 @@
 ---
-last_updated: 2026-12-15
+last_updated: 2027-01-01
 status: active
 description: Punto de entrada técnico para navegar y desarrollar Necochea Arena Center.
 tags: [project, entry-point, nac]
-version: 1.3
+version: 1.4
 doc_language: spanish
 ---
 
@@ -39,7 +39,7 @@ alias configurado; la reserva queda `pending_payment` hasta que el admin confirm
 | Cuentas | Registro local, activación por WhatsApp, login, sesión, perfiles y roles. | login, nick, correo, SQLite, libSQL, auth, perfil, rol, admin | `app/auth/`, `app/login/`, `app/registro/`, `app/cuenta/`, `lib/auth/`, `db/migrations/`, `docs/context/accounts-slice.md` | implementer, reviewer |
 | Datos simulados | Tipos y fixtures para usuarios de demostración, juegos, precios, PCs y reservas. | mock, seed, juego, plataforma, tarifa, PC, box, reserva, turno, balance | `lib/mock-db/`, `docs/context/mock-data-slice.md` | implementer, tester |
 | Reservas y administración | Persistencia de reservas, disponibilidad transaccional, API para el admin separado, pagos y cierre diario. | reservas, booking, disponibilidad, doble reserva, API, tokens, admin, pagos, cierre diario, migraciones | `lib/reservations/`, `admin/`, `db/migrations/`, `docs/design/reservations-backend.md` | architect, implementer, reviewer |
-| Control de PCs | Agente Go del piloto F19 (tray, auto-start), API LAN 3100 con token por agente, cadena de restauración VHDX abuelo/padre/hijo y runbooks de operación. | PC, agente, Go, tray, auto-start, LAN, token, VHDX, abuelo, padre, hijo, restore, runbook | `agent/`, `docs/design/pc-control.md`, `docs/ops/pc-hosting.md` | implementer, reviewer |
+| Control de PCs | Control propuesto de las 12 PCs (sin comprar): agente Go del piloto F19 (tray, auto-start), API LAN 3100 con token por agente, particiones y reset con ACL (pendiente de decisiones), kiosco/launcher y caché LAN; runbooks de operación. | PC, agente, Go, tray, auto-start, LAN, token, particiones, ACL, reset, kiosk, launcher, LANcache, restore, runbook | `agent/`, `docs/design/pc-control.md`, `docs/ops/pc-hosting.md` | implementer, reviewer |
 | Documentación | Contexto técnico y mapa de navegación para personas y agentes. | docs, arquitectura, slice, onboarding, documentación | `docs/project.md`, `docs/context/` | documenter, reviewer |
 
 ## Commands
@@ -147,7 +147,7 @@ docs/project.md              Entrada técnica canónica para agentes
 - [docs/context/mock-data-slice.md](context/mock-data-slice.md) — estructura y alcance de los datos simulados.
 - [docs/design/database-schema.md](design/database-schema.md) — referencia del esquema, ERD y revisión de diseño de la base.
 - [docs/design/admin-program.md](design/admin-program.md) — diseño del programa de administración (F2), outbox, API y correo.
-- [docs/design/pc-control.md](design/pc-control.md) — entorno de control de las 12 PCs con VHDX elegido y piloto (F18).
+- [docs/design/pc-control.md](design/pc-control.md) — entorno de control de las 12 PCs: diseño propuesto (VHDX descartado) y piloto F19.
 - [agent/README.md](../agent/README.md) — agente piloto F19: compilación, registro, configuración, firewall y comandos.
 - [docs/ops/pc-hosting.md](ops/pc-hosting.md) — runbook de self-hosting en la PC (Opción A).
 

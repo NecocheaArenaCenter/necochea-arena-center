@@ -72,11 +72,13 @@ código y la instalación están en [`agent/README.md`](agent/README.md); se reg
 regla de firewall de entrada TCP 3100 en la PC admin acotada a la LAN. Nunca se expone el 3100 a
 Internet.
 
-El diseño completo (arquitectura, protocolo, restauración por VHDX elegida, alternativas UWF / Deep
-Freeze Enterprise, checklist de compra y caché de juegos) está en
-[docs/design/pc-control.md](docs/design/pc-control.md). El **VHDX (abuelo/padre/hijo) y los
-temporizadores de sesión siguen pendientes**; en esta fase los avisos 15/5 los dispara el operador,
-no una reserva.
+El diseño completo está en [docs/design/pc-control.md](docs/design/pc-control.md): es una **propuesta
+pendiente** de las decisiones abiertas de control de PCs (edición de Windows, mecanismo de reset,
+disco y particiones, inicio de sesión, configuración por usuario y política de navegador/USB). El
+**VHDX quedó descartado**; la propuesta usa 12 PCs (todavía sin comprar) con particiones por PC,
+reset con ACL de solo lectura y un kiosco/launcher, además de la caché LAN (LANcache). Los
+temporizadores de sesión y la restauración siguen pendientes; en esta fase los avisos 15/5 los
+dispara el operador, no una reserva.
 
 ## Producción en Vercel
 

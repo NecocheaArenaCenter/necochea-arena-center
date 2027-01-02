@@ -197,31 +197,69 @@ describe("F18 panel skeleton wiring", () => {
     expect(server).toContain("pcsOverview,");
   });
 
-  it("registers the design document with the expected sections", () => {
+  it("registers the proposed PC-control design document and its open decisions", () => {
     const doc = readFileSync(new URL("../docs/design/pc-control.md", import.meta.url), "utf8");
     expect(doc).toContain("status: active");
+    expect(doc).toContain("version: 2.0");
+    expect(doc).toContain("last_updated: 2027-01-01");
     expect(doc).toContain("# Control de las 12 PCs");
-    expect(doc).toContain("## 5. Restauración: VHDX differencing elegido");
-    expect(doc).toContain("VHDX differencing (ELEGIDA)");
-    expect(doc).toContain("Modelo de tres niveles: abuelo -> padre -> hijo");
-    expect(doc).toContain("Abuelo (PC de administración)");
-    expect(doc).toContain("Padre (por PC gaming)");
-    expect(doc).toContain("Hijo (por sesión)");
-    expect(doc).toContain("Windows 10 Pro");
+    expect(doc).toContain("## 5. Restauración: VHDX rechazado y reset propuesto");
+    expect(doc).toContain("### 5.1 Por qué se rechaza VHDX");
+    expect(doc).toContain("## 6. Kiosco y launcher (edición de Windows: decisión abierta)");
+    expect(doc).toContain("## 7. Fin de sesión y configuración por usuario");
+    expect(doc).toContain("## 8. Caché de juegos y actualizaciones (LANcache)");
+    expect(doc).toContain("## 9. Agente existente F19");
     expect(doc).toContain("Go single binary");
     expect(doc).toContain("tray app con auto-start");
     expect(doc).toContain("3100");
-    expect(doc).toContain("Funciones del piloto (sin VHDX primero)");
-    expect(doc).toContain("auto-login");
     expect(doc).toContain("UWF");
     expect(doc).toContain("Deep Freeze Enterprise");
-    expect(doc).toContain("Dos padres recomendados");
     expect(doc).toContain("iSCSI");
-    expect(doc).toContain("30-60 s");
-    expect(doc).toContain("Home no soporta");
-    expect(doc).toContain("## 11. Decisiones abiertas");
+    expect(doc).toContain("LANcache");
+    expect(doc).toContain("180–200 GB");
+    expect(doc).toContain("730–750 GB");
+    expect(doc).toContain("## 14. Decisiones abiertas");
+    expect(doc).toContain("12 PCs no están compradas");
+    expect(doc).toContain("experiencia limpia de usuario");
+    expect(doc).toContain("limpieza de kernel");
+
+    expect(doc).not.toContain("VHDX differencing elegido");
+    expect(doc).not.toContain("VHDX differencing (ELEGIDA)");
+    expect(doc).not.toContain("abuelo -> padre -> hijo");
+    expect(doc).not.toContain("Dos padres recomendados");
+    expect(doc).not.toContain("Abuelo (PC de administración)");
+    expect(doc).not.toContain("Hijo (por sesión)");
+    expect(doc).not.toContain("Home no soporta");
+    expect(doc).not.toContain("30-60 s");
+
+    const openDecisionRows = [
+      "Edición de Windows",
+      "Mecanismo de reset",
+      "Disco y particiones",
+      "Inicio de sesión",
+      "Alcance de configuración por usuario",
+      "Política de navegador, descargas y USB",
+    ];
+    for (const row of openDecisionRows) {
+      expect(doc).toContain(row);
+    }
+
+    const openIndex = doc.indexOf("## 14. Decisiones abiertas");
+    expect(openIndex).toBeGreaterThanOrEqual(0);
+    const openSection = doc.slice(openIndex);
+    for (const n of [1, 2, 3, 4, 5, 6]) {
+      expect(openSection).toContain("| " + n + " |");
+    }
 
     const index = readFileSync(new URL("../docs/context/index.md", import.meta.url), "utf8");
     expect(index).toContain("design/pc-control.md");
+    expect(index).toContain("VHDX descartado");
+
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+    expect(readme).toContain("VHDX quedó descartado");
+
+    const project = readFileSync(new URL("../docs/project.md", import.meta.url), "utf8");
+    expect(project).toContain("reset con ACL");
+    expect(project).not.toContain("VHDX abuelo/padre/hijo");
   });
 });

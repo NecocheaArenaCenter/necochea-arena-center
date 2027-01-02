@@ -15,9 +15,12 @@ Funciones implementadas (F19):
 4. Reinicio de la PC.
 5. Ping de diagnóstico.
 
-**Fuera de alcance:** VHDX, temporizadores de reserva, servicio de Windows,
+**Fuera de alcance:** temporizadores de reserva, servicio de Windows,
 Deep Freeze, UWF, `DFC.EXE`, `uwfmgr`, particiones y cualquier cambio de imagen
-del sistema. El piloto VHDX es una fase posterior.
+del sistema. **VHDX quedó descartado** (no es una fase pendiente); el mecanismo
+de restauración (reset con ACL/perfil o UWF/Deep Freeze) y el piloto de control
+de PCs quedan pendientes de las decisiones abiertas de
+[`docs/design/pc-control.md`](../docs/design/pc-control.md).
 
 ## Requisitos
 

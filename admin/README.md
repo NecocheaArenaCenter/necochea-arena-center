@@ -194,18 +194,19 @@ El entorno de las 12 PCs gaming está **preparado a nivel de diseño y panel**, 
 - estado de la agenda (libre, en uso, mantenimiento) y un chip de agente **No configurado/offline**;
 - la sesión actual si una reserva de hoy está dentro de su franja;
 - las próximas reservas de cada PC;
-- los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, modo mantenimiento, recrear hijo,
+- los controles futuros (bloquear, iniciar/finalizar sesión, reiniciar, modo mantenimiento, recrear perfil,
   restablecer sistema, actualizar imagen) **deshabilitados** con la nota **"Requiere agente en la PC"**.
 - **Piloto:** PC spare con **Windows 10 Pro**; agente **Go single binary** (tray con auto-start)
   **implementado en F19** (código, build y tests), conexión outbound al admin en la LAN por el
-  puerto **3100**. La instalación del agente en DarioPC es el paso operativo pendiente; VHDX queda
-  para una fase posterior.
+  puerto **3100**. La instalación del agente en DarioPC es el paso operativo pendiente; la restauración
+  (reset con ACL/perfil o UWF/Deep Freeze) y el piloto de control de PCs quedan pendientes de las
+  decisiones abiertas de [`docs/design/pc-control.md`](../docs/design/pc-control.md).
 
 Los 12 boxes demo de `GET /api/pcs` siguen siendo **de solo lectura** (sin escrituras de reservas ni
 cambios de hardware). Desde F19 la tarjeta **Pilot** sí puede enviar comandos a DarioPC, pero solo
 cuando el agente está **en línea** (`pilot.controls.enabled`): estado, bloqueo/desbloqueo, aviso,
-ping y reinicio. Sigue sin haber llamadas a `DFC.EXE`/`uwfmgr` ni VHDX. El diseño completo, la
-decisión de restauración (VHDX con differencing elegido) y el checklist de compra están en
+ping y reinicio. Sigue sin haber llamadas a `DFC.EXE`/`uwfmgr`. El diseño propuesto (VHDX descartado),
+las decisiones abiertas y el checklist de compra están en
 [`docs/design/pc-control.md`](../docs/design/pc-control.md).
 
 Los 12 boxes actuales son de demostración hasta que lleguen las PCs reales; el piloto se hace
